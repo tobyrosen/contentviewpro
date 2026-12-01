@@ -411,6 +411,21 @@ async fn core_save_state(
         &serde_json::to_string_pretty(&state_with_id).map_err(|e| e.to_string())?)
 }
 
+fn format_reviewed_at(timestamp: jiff::Timestamp) -> String {
+    let nanoseconds = timestamp.subsec_nanosecond();
+    let precision = if nanoseconds == 0 {
+        0
+    } else if nanoseconds % 1_000_000 == 0 {
+        3
+    } else if nanoseconds % 1_000 == 0 {
+        6
+    } else {
+        9
+    };
+    let utc = timestamp.display_with_offset(jiff::tz::Offset::UTC);
+    format!("{utc:.precision$}")
+}
+
 async fn core_submit_review(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
     if !validate_id(id) {
         return Err("Invalid article ID".to_string());
@@ -434,7 +449,7 @@ async fn core_submit_review(app: &tauri::AppHandle, id: &str) -> Result<(), Stri
 
     let review = serde_json::json!({
         "source": format!("{id}.md"),
-        "reviewedAt": chrono::Utc::now().to_rfc3339(),
+        "reviewedAt": format_reviewed_at(jiff::Timestamp::now()),
         "round": round,
         "paragraphs": state.paragraphs,
         "order": state.order,
@@ -667,6 +682,32 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_timestamp_preserves_rfc3339_wire_format() {
+        for (input, expected) in [
+            ("2026-01-02T03:04:05Z", "2026-01-02T03:04:05+00:00"),
+            ("2026-01-02T03:04:05.12Z", "2026-01-02T03:04:05.120+00:00"),
+            (
+                "2026-01-02T03:04:05.000001Z",
+                "2026-01-02T03:04:05.000001+00:00",
+            ),
+            (
+                "2026-01-02T03:04:05.12345Z",
+                "2026-01-02T03:04:05.123450+00:00",
+            ),
+            (
+                "2026-01-02T03:04:05.12345678Z",
+                "2026-01-02T03:04:05.123456780+00:00",
+            ),
+            (
+                "1969-12-31T23:59:59.9999Z",
+                "1969-12-31T23:59:59.999900+00:00",
+            ),
+        ] {
+            assert_eq!(format_reviewed_at(input.parse().unwrap()), expected);
+        }
+    }
 
     #[test]
     fn lan_defaults_to_loopback_and_checks_token_digests() {

@@ -19,11 +19,15 @@ libc = "0.2"
 rustix = { version = "=1.1.3", features = ["fs"] }
 sha2 = "0.10"
 axum = "0.8"
-chrono = { version = "0.4", features = ["serde"] }
+jiff = "0.2.37"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
 tokio = { version = "1", features = ["full"] }
+
+[patch.crates-io]
+# Tauri uses serde_with without Chrono. Cargo still locks its weak feature forwards.
+serde_with = { path = "vendor/serde_with-3.21.0" }
 
 [profile.release]
 codegen-units = 1
