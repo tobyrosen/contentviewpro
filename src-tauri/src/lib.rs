@@ -86,7 +86,7 @@ fn parse_draft(content: &str) -> (HashMap<String, Value>, Vec<Paragraph>) {
         if let Some(end) = rest.find("\n---\n") {
             let yaml = &rest[..end];
             body = &rest[end + 5..];
-            if let Ok(Value::Object(map)) = serde_yaml::from_str::<Value>(yaml) {
+            if let Ok(Value::Object(map)) = yaml_serde::from_str::<Value>(yaml) {
                 for (key, v) in map {
                     meta.insert(key, v);
                 }
@@ -706,6 +706,52 @@ mod tests {
             ),
         ] {
             assert_eq!(format_reviewed_at(input.parse().unwrap()), expected);
+        }
+    }
+
+    #[test]
+    fn yaml_frontmatter_preserves_values_and_round_fallback() {
+        let (meta, paragraphs) = parse_draft(concat!(
+            "---\n",
+            "title: First title\n",
+            "title: Final title\n",
+            "round: '3'\n",
+            "date: 2026-01-02\n",
+            "visible: true\n",
+            "details: &details {count: 3, note: null}\n",
+            "copy: {<<: *details}\n",
+            "summary: |\n",
+            "  First line\n",
+            "  Second line\n",
+            "---\n",
+            "Opening\n\nClosing\n",
+        ));
+
+        assert_eq!(
+            serde_json::to_value(&meta).unwrap(),
+            serde_json::json!({
+                "title": "Final title",
+                "round": "3",
+                "date": "2026-01-02",
+                "visible": true,
+                "details": {"count": 3, "note": null},
+                "copy": {"<<": {"count": 3, "note": null}},
+                "summary": "First line\nSecond line",
+            })
+        );
+        assert_eq!(meta_u32(&meta, "round", 1), 1);
+        assert_eq!(paragraphs.len(), 2);
+        assert_eq!(paragraphs[0].text, "Opening");
+        assert_eq!(paragraphs[1].text, "Closing");
+    }
+
+    #[test]
+    fn invalid_yaml_frontmatter_preserves_the_body() {
+        for yaml in ["title: [unfinished", "- sequence", "title: !example value"] {
+            let (meta, paragraphs) = parse_draft(&format!("---\n{yaml}\n---\nDraft body\n"));
+            assert!(meta.is_empty(), "{yaml}");
+            assert_eq!(paragraphs.len(), 1);
+            assert_eq!(paragraphs[0].text, "Draft body");
         }
     }
 
