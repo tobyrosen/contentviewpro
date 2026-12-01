@@ -11,11 +11,11 @@ This page contains some general advice on the usage of `serde_as` and on impleme
 [**A list of all supported transformations enabled by `serde_as` is available on this page.**](crate::guide::serde_as_transformations)
 
 1. [Switching from serde's with to `serde_as`](#switching-from-serdes-with-to-serde_as)
-    1. [Deserializing Optional Fields](#deserializing-optional-fields)
-    2. [Gating `serde_as` on Features](#gating-serde_as-on-features)
+   1. [Deserializing Optional Fields](#deserializing-optional-fields)
+   2. [Gating `serde_as` on Features](#gating-serde_as-on-features)
 2. [Implementing `SerializeAs` / `DeserializeAs`](#implementing-serializeas--deserializeas)
-    1. [Using `#[serde_as]` on types without `SerializeAs` and `Serialize` implementations](#using-serde_as-on-types-without-serializeas-and-serialize-implementations)
-    2. [Using `#[serde_as]` with serde's remote derives](#using-serde_as-with-serdes-remote-derives)
+   1. [Using `#[serde_as]` on types without `SerializeAs` and `Serialize` implementations](#using-serde_as-on-types-without-serializeas-and-serialize-implementations)
+   2. [Using `#[serde_as]` with serde's remote derives](#using-serde_as-with-serdes-remote-derives)
 3. [Re-exporting `serde_as`](#re-exporting-serde_as)
 
 ## Switching from serde's with to `serde_as`
@@ -32,7 +32,7 @@ you now have to write
 #[serde_as(as = "...")]
 ```
 
-and place the `#[serde_as]` attribute *before* the `#[derive]` attribute.
+and place the `#[serde_as]` attribute _before_ the `#[derive]` attribute.
 You still need the `#[derive(Serialize, Deserialize)]` on the struct/enum.
 You mirror the type structure of the field you want to de/serialize.
 You can specify converters for the inner types of a field, e.g., `Vec<DisplayFromStr>`.
@@ -79,9 +79,9 @@ This "magic" can break in some cases. Then it becomes necessary to apply `#[serd
 If the field is of type `Option<T>` and the conversion type is of `Option<S>`, the default attribute is automatically applied.
 These variants are detected as `Option`.
 
-* `Option`
-* `std::option::Option`, with or without leading `::`
-* `core::option::Option`, with or without leading `::`
+- `Option`
+- `std::option::Option`, with or without leading `::`
+- `core::option::Option`, with or without leading `::`
 
 Any renaming will interfere with the detection, such as `use std::option::Option as StdOption;`.
 For more information, you can inspect the documentation of the `serde_as` macro.
@@ -322,7 +322,6 @@ some_other_lib::define_some_type!();
 
 [`DeserializeAs`]: crate::DeserializeAs
 [`DisplayFromStr`]: crate::DisplayFromStr
-[`serde_as`]: crate::serde_as
 [`serde_conv!`]: crate::serde_conv!
 [`serde`'s own `crate` argument]: https://serde.rs/container-attrs.html#crate
 [`SerializeAs`]: crate::SerializeAs

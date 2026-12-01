@@ -10,17 +10,17 @@
 This crate provides custom de/serialization helpers to use in combination with [serde's `with` annotation][with-annotation] and with the improved [`serde_as`][as-annotation]-annotation.
 Some common use cases are:
 
-* De/Serializing a type using the `Display` and `FromStr` traits, e.g., for `u8`, `url::Url`, or `mime::Mime`.
-     Check [`DisplayFromStr`] for details.
-* Support for arrays larger than 32 elements or using const generics.
-    With `serde_as` large arrays are supported, even if they are nested in other types.
-    `[bool; 64]`, `Option<[u8; M]>`, and `Box<[[u8; 64]; N]>` are all supported, as [this examples shows](#large-and-const-generic-arrays).
-* Skip serializing all empty `Option` types with [`#[skip_serializing_none]`][skip_serializing_none].
-* Apply a prefix / suffix to each field name of a struct, without changing the de/serialize implementations of the struct using [`with_prefix!`][] / [`with_suffix!`][].
-* Deserialize a comma separated list like `#hash,#tags,#are,#great` into a `Vec<String>`.
-     Check the documentation for [`serde_with::StringWithSeparator::<CommaSeparator, T>`][StringWithSeparator].
+- De/Serializing a type using the `Display` and `FromStr` traits, e.g., for `u8`, `url::Url`, or `mime::Mime`.
+  Check [`DisplayFromStr`] for details.
+- Support for arrays larger than 32 elements or using const generics.
+  With `serde_as` large arrays are supported, even if they are nested in other types.
+  `[bool; 64]`, `Option<[u8; M]>`, and `Box<[[u8; 64]; N]>` are all supported, as [this examples shows](#large-and-const-generic-arrays).
+- Skip serializing all empty `Option` types with [`#[skip_serializing_none]`][skip_serializing_none].
+- Apply a prefix / suffix to each field name of a struct, without changing the de/serialize implementations of the struct using [`with_prefix!`][] / [`with_suffix!`][].
+- Deserialize a comma separated list like `#hash,#tags,#are,#great` into a `Vec<String>`.
+  Check the documentation for [`serde_with::StringWithSeparator::<CommaSeparator, T>`][StringWithSeparator].
 
-### Getting Help
+## Getting Help
 
 **Check out the [user guide][user guide] to find out more tips and tricks about this crate.**
 
@@ -40,7 +40,7 @@ Check the [feature flags][] section for information about all available features
 ## Examples
 
 Annotate your struct or enum to enable the custom de/serializer.
-The `#[serde_as]` attribute must be placed *before* the `#[derive]`.
+The `#[serde_as]` attribute must be placed _before_ the `#[derive]`.
 
 The `as` is analogous to the `with` attribute of serde.
 You mirror the type structure of the field you want to de/serialize.
@@ -103,7 +103,7 @@ assert!(serde_json::to_string(&arrays).is_ok());
 
 This situation often occurs with JSON, but other formats also support optional fields.
 If many fields are optional, putting the annotations on the structs can become tedious.
-The `#[skip_serializing_none]` attribute must be placed *before* the `#[derive]`.
+The `#[skip_serializing_none]` attribute must be placed _before_ the `#[derive]`.
 
 ```rust
 #[skip_serializing_none]
@@ -193,8 +193,8 @@ Foo::Bytes {
 
 Licensed under either of
 
-* Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or http://www.apache.org/licenses/LICENSE-2.0)
-* MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
 
 at your option.
 

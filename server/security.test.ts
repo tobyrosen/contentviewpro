@@ -5,7 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
-import { requireApiToken, tokenMatches, requireRelative, readContained, readOptional, writeContained } from "./security.js";
+import {
+  requireApiToken,
+  tokenMatches,
+  requireRelative,
+  readContained,
+  readOptional,
+  writeContained,
+} from "./security.js";
 
 test("startup policy and digest token checks", () => {
   assert.throws(() => requireApiToken("0.0.0.0", false, ""), /CVP_TOKEN/);
@@ -29,15 +36,24 @@ test("contained files reject traversal, symlinks, and non-regular files", async 
     await assert.rejects(readContained(root, "../secret.md", [".md"]));
     assert.throws(() => requireRelative("../secret.md", ".md"));
     assert.throws(() => requireRelative(outside + "/secret.md", ".md"));
-    await fs.symlink(path.join(outside, "secret.md"), path.join(root, "drafts", "linked.md"));
+    await fs.symlink(
+      path.join(outside, "secret.md"),
+      path.join(root, "drafts", "linked.md"),
+    );
     await assert.rejects(readContained(root, "drafts/linked.md", [".md"]));
     await assert.rejects(readContained(root, "drafts/good.md", [".json"]));
     await assert.rejects(readContained(root, "drafts", [".md"]));
     await fs.mkdir(path.join(root, "runs"));
     await fs.writeFile(path.join(outside, "run-1.json"), "{}");
-    await fs.symlink(path.join(outside, "run-1.json"), path.join(root, "runs", "run-1.json"));
+    await fs.symlink(
+      path.join(outside, "run-1.json"),
+      path.join(root, "runs", "run-1.json"),
+    );
     await assert.rejects(readContained(root, "runs/run-1.json", [".json"]));
-    await fs.symlink(path.join(outside, "secret.md"), path.join(root, "state", "bad.json"));
+    await fs.symlink(
+      path.join(outside, "secret.md"),
+      path.join(root, "state", "bad.json"),
+    );
     await assert.rejects(writeContained(root, "state/bad.json", "{}"));
     await fs.rm(path.join(root, "state"), { recursive: true });
     await fs.symlink(outside, path.join(root, "state"));
@@ -53,17 +69,33 @@ test("browser bearer is tab-scoped and cleared on 401", async () => {
   const values = new Map<string, string>();
   let legacyRemoved = false;
   const persistentStorage = {
-    removeItem: (key: string) => { assert.equal(key, "cvp_token"); legacyRemoved = true; },
-    getItem: () => { throw new Error("persistent token read"); },
-    setItem: () => { throw new Error("persistent token write"); },
+    removeItem: (key: string) => {
+      assert.equal(key, "cvp_token");
+      legacyRemoved = true;
+    },
+    getItem: () => {
+      throw new Error("persistent token read");
+    },
+    setItem: () => {
+      throw new Error("persistent token write");
+    },
   };
-  Object.defineProperty(globalThis, "window", { value: { dispatchEvent() {}, localStorage: persistentStorage }, configurable: true });
-  Object.defineProperty(globalThis, "sessionStorage", { value: {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
-    removeItem: (key: string) => values.delete(key),
-  }, configurable: true });
-  Object.defineProperty(globalThis, "localStorage", { value: persistentStorage, configurable: true });
+  Object.defineProperty(globalThis, "window", {
+    value: { dispatchEvent() {}, localStorage: persistentStorage },
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "sessionStorage", {
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    },
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    value: persistentStorage,
+    configurable: true,
+  });
   const oldFetch = globalThis.fetch;
   try {
     const api = await import("../src/lib/api.js");
@@ -95,37 +127,69 @@ test("API fails closed at startup and submit returns no local path", async () =>
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cvp-api-"));
   const cwd = path.resolve(import.meta.dirname, "..");
   const port = await freePort();
-  const launch = (env: Record<string, string>) => spawn(process.execPath, ["--import", "tsx", "server/index.ts"], {
-    cwd, env: { ...process.env, CVP_DATA_DIR: root, CVP_MINER_DIR: "runs", CVP_VOICE_SPEC: "voice.md", CVP_INSIGHTS_ROOT: root, CVP_DISABLE_WATCH: "1", PORT: String(port), HOST: "127.0.0.1", CVP_TOKEN: "", ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const launch = (env: Record<string, string>) =>
+    spawn(process.execPath, ["--import", "tsx", "server/index.ts"], {
+      cwd,
+      env: {
+        ...process.env,
+        CVP_DATA_DIR: root,
+        CVP_MINER_DIR: "runs",
+        CVP_VOICE_SPEC: "voice.md",
+        CVP_INSIGHTS_ROOT: root,
+        CVP_DISABLE_WATCH: "1",
+        PORT: String(port),
+        HOST: "127.0.0.1",
+        CVP_TOKEN: "",
+        ...env,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   try {
     const denied = launch({ HOST: "0.0.0.0" });
     const deniedOutput: string[] = [];
     denied.stderr.on("data", (chunk) => deniedOutput.push(String(chunk)));
-    const code = await new Promise<number | null>((resolve) => denied.on("exit", resolve));
+    const code = await new Promise<number | null>((resolve) =>
+      denied.on("exit", resolve),
+    );
     assert.notEqual(code, 0);
     assert.match(deniedOutput.join(""), /CVP_TOKEN/);
 
-    const insightsDenied = launch({ CVP_MINER_DIR: "runs", CVP_INSIGHTS_ROOT: root });
-    const insightsCode = await new Promise<number | null>((resolve) => insightsDenied.on("exit", resolve));
+    const insightsDenied = launch({
+      CVP_MINER_DIR: "runs",
+      CVP_INSIGHTS_ROOT: root,
+    });
+    const insightsCode = await new Promise<number | null>((resolve) =>
+      insightsDenied.on("exit", resolve),
+    );
     assert.notEqual(insightsCode, 0);
 
     await fs.mkdir(path.join(root, "drafts"), { recursive: true });
-    await fs.writeFile(path.join(root, "drafts", "test.md"), "First paragraph.");
+    await fs.writeFile(
+      path.join(root, "drafts", "test.md"),
+      "First paragraph.",
+    );
     const server = launch({ CVP_TOKEN: "secret" });
     const serverErrors: string[] = [];
     server.stderr.on("data", (chunk) => serverErrors.push(String(chunk)));
     try {
       let ready = false;
       for (let i = 0; i < 100; i++) {
-        try { await fetch(`http://127.0.0.1:${port}/api/articles`); ready = true; break; }
-        catch { await new Promise((resolve) => setTimeout(resolve, 50)); }
+        try {
+          await fetch(`http://127.0.0.1:${port}/api/articles`);
+          ready = true;
+          break;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
       }
       assert.ok(ready, `server started: ${serverErrors.join("")}`);
       const url = `http://127.0.0.1:${port}/api/articles/test`;
       assert.equal((await fetch(url)).status, 401);
-      assert.equal((await fetch(url, { headers: { Authorization: "Bearer wrong" } })).status, 401);
+      assert.equal(
+        (await fetch(url, { headers: { Authorization: "Bearer wrong" } }))
+          .status,
+        401,
+      );
       const headers = { Authorization: "Bearer secret" };
       assert.equal((await fetch(url, { headers })).status, 200);
       const submit = await fetch(url + "/submit", { method: "POST", headers });
@@ -133,7 +197,10 @@ test("API fails closed at startup and submit returns no local path", async () =>
       assert.deepEqual(await submit.json(), { ok: true });
     } finally {
       server.kill();
-      if (server.exitCode === null) await new Promise((resolve) => server.on("exit", resolve));
+      if (server.exitCode === null)
+        await new Promise((resolve) => server.on("exit", resolve));
     }
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

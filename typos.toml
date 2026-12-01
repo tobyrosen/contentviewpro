@@ -1,0 +1,3 @@
+[default.extend-identifiers]
+# rustix exposes the POSIX write-only open flag with this spelling.
+WRONLY = "WRONLY"

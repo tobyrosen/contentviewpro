@@ -6,7 +6,11 @@ const IS_TAURI = Boolean(
 const BASE = "/api";
 
 // Remove a token left by older releases without reading or migrating it.
-try { window.localStorage.removeItem("cvp_token"); } catch { /* storage may be unavailable */ }
+try {
+  window.localStorage.removeItem("cvp_token");
+} catch {
+  /* storage may be unavailable */
+}
 
 // --- Browser-mode auth (no-op in Tauri) ---
 

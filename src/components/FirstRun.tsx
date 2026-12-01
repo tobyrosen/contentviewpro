@@ -18,7 +18,9 @@ export default function FirstRun({ onWorkspaceSet }: Props) {
         title: "Choose your ContentViewPro workspace folder",
       });
       if (selected && typeof selected === "string") {
-        onWorkspaceSet(await invoke<string>("set_workspace_path", { path: selected }));
+        onWorkspaceSet(
+          await invoke<string>("set_workspace_path", { path: selected }),
+        );
       }
     } finally {
       setPicking(false);
