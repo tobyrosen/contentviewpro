@@ -56,7 +56,7 @@
     "vite": "^8.1.6"
   },
   "overrides": {
-    "@eslint/plugin-kit": "^0.3.4",
+    "@eslint/plugin-kit": "^0.7.0",
     "body-parser": "2.4.0",
     "shell-quote": "1.11.0",
     "eslint": {
