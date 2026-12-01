@@ -4,10 +4,10 @@ name: CI
 # auto-detected per language: JS/TS + Rust here).
 on:
   push:
-    branches: [main]
+    branches: [main, ci/v43-trial]
   pull_request:
     branches: [main]
 
 jobs:
   ci:
-    uses: tobyrosen/oss-workflows/.github/workflows/ci.yml@v1
+    uses: tobyrosen/oss-workflows/.github/workflows/ci.yml@2d89bb81de1c109c4c5e0fdda3264c2a7fca9336 # v4.3 trial
