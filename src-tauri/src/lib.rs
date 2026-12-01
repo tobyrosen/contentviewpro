@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::io::{Read, Write};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use tauri::Manager;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
@@ -171,17 +171,26 @@ fn get_workspace(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 
 fn checked_root(root: &Path) -> Result<PathBuf, String> {
     let meta = std::fs::symlink_metadata(root).map_err(|e| e.to_string())?;
-    if meta.file_type().is_symlink() || !meta.is_dir() { return Err("Unsafe workspace root".into()); }
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("Unsafe workspace root".into());
+    }
     root.canonicalize().map_err(|e| e.to_string())
 }
 
 fn checked_dir(root: &Path, name: &str, create: bool) -> Result<PathBuf, String> {
     let root = checked_root(root)?;
-    if !matches!(name, "drafts" | "state" | "reviews") { return Err("Invalid workspace directory".into()); }
+    if !matches!(name, "drafts" | "state" | "reviews") {
+        return Err("Invalid workspace directory".into());
+    }
     let dir = root.join(name);
-    if create && !dir.exists() { std::fs::create_dir(&dir).map_err(|e| e.to_string())?; }
+    if create && !dir.exists() {
+        std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    }
     let meta = std::fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
-    if meta.file_type().is_symlink() || !meta.is_dir() || dir.canonicalize().map_err(|e| e.to_string())? != dir {
+    if meta.file_type().is_symlink()
+        || !meta.is_dir()
+        || dir.canonicalize().map_err(|e| e.to_string())? != dir
+    {
         return Err("Unsafe workspace directory".into());
     }
     Ok(dir)
@@ -189,15 +198,27 @@ fn checked_dir(root: &Path, name: &str, create: bool) -> Result<PathBuf, String>
 
 fn checked_file(root: &Path, dir: &str, name: &str, create_dir: bool) -> Result<PathBuf, String> {
     let parent = checked_dir(root, dir, create_dir)?;
-    if !name.starts_with('.') && !name.contains('/') && !name.contains('\\') &&
-       ((dir == "drafts" && name.ends_with(".md")) ||
-        (dir != "drafts" && name.ends_with(".json"))) {
+    if !name.starts_with('.')
+        && !name.contains('/')
+        && !name.contains('\\')
+        && ((dir == "drafts" && name.ends_with(".md"))
+            || (dir != "drafts" && name.ends_with(".json")))
+    {
         let path = parent.join(name);
         match std::fs::symlink_metadata(&path) {
-            Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => return Err("Unsafe workspace file".into()),
-            Ok(_) if !path.canonicalize().map_err(|e| e.to_string())?.starts_with(checked_root(root)?) => return Err("File outside workspace".into()),
-            Ok(_) => {},
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+                return Err("Unsafe workspace file".into())
+            }
+            Ok(_)
+                if !path
+                    .canonicalize()
+                    .map_err(|e| e.to_string())?
+                    .starts_with(checked_root(root)?) =>
+            {
+                return Err("File outside workspace".into())
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.to_string()),
         }
         return Ok(path);
@@ -207,14 +228,23 @@ fn checked_file(root: &Path, dir: &str, name: &str, create_dir: bool) -> Result<
 
 fn read_workspace(root: &Path, dir: &str, name: &str) -> Result<Option<String>, String> {
     let path = checked_file(root, dir, name, false)?;
-    if !path.exists() { return Ok(None); }
+    if !path.exists() {
+        return Ok(None);
+    }
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.custom_flags(libc::O_NOFOLLOW); }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
     let mut file = options.open(path).map_err(|e| e.to_string())?;
-    if !file.metadata().map_err(|e| e.to_string())?.is_file() { return Err("Unsafe workspace file".into()); }
+    if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err("Unsafe workspace file".into());
+    }
     let mut content = String::new();
-    file.read_to_string(&mut content).map_err(|e| e.to_string())?;
+    file.read_to_string(&mut content)
+        .map_err(|e| e.to_string())?;
     Ok(Some(content))
 }
 
@@ -224,40 +254,69 @@ fn write_workspace(root: &Path, dir: &str, name: &str, content: &str) -> Result<
     #[cfg(not(unix))]
     let path = checked_file(root, dir, name, true)?;
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let temp_name = format!(".cvp-{}-{}.tmp", std::process::id(), NEXT_TEMP.fetch_add(1, Ordering::Relaxed));
-    #[cfg(unix)] {
+    let temp_name = format!(
+        ".cvp-{}-{}.tmp",
+        std::process::id(),
+        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+    );
+    #[cfg(unix)]
+    {
         use rustix::fs::{openat, renameat, unlinkat, AtFlags, Mode, OFlags, CWD};
         // Keep both directory levels open so a rename of a checked path cannot
         // redirect the temporary file or the final rename outside this root.
-        let root_fd = openat(CWD, checked_root(root)?, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW, Mode::empty())
-            .map_err(|e| e.to_string())?;
-        let dir_fd = openat(&root_fd, dir, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW, Mode::empty())
-            .map_err(|e| e.to_string())?;
-        let fd = openat(&dir_fd, temp_name.as_str(), OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW, Mode::RUSR | Mode::WUSR)
-            .map_err(|e| e.to_string())?;
+        let root_fd = openat(
+            CWD,
+            checked_root(root)?,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )
+        .map_err(|e| e.to_string())?;
+        let dir_fd = openat(
+            &root_fd,
+            dir,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )
+        .map_err(|e| e.to_string())?;
+        let fd = openat(
+            &dir_fd,
+            temp_name.as_str(),
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .map_err(|e| e.to_string())?;
         let mut file = std::fs::File::from(fd);
         let result = (|| {
-            file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+            file.write_all(content.as_bytes())
+                .map_err(|e| e.to_string())?;
             file.sync_all().map_err(|e| e.to_string())?;
             renameat(&dir_fd, temp_name.as_str(), &dir_fd, name).map_err(|e| e.to_string())
         })();
-        if result.is_err() { let _ = unlinkat(&dir_fd, temp_name.as_str(), AtFlags::empty()); }
-        return result;
+        if result.is_err() {
+            let _ = unlinkat(&dir_fd, temp_name.as_str(), AtFlags::empty());
+        }
+        result
     }
-    #[cfg(not(unix))] {
-    let temp = path.with_file_name(temp_name);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.custom_flags(libc::O_NOFOLLOW); }
-    let mut file = options.open(&temp).map_err(|e| e.to_string())?;
-    let result = (|| {
-        file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
-        checked_file(root, dir, name, false)?;
-        std::fs::rename(&temp, &path).map_err(|e| e.to_string())
-    })();
-    let _ = std::fs::remove_file(temp);
-    result
+    #[cfg(not(unix))]
+    {
+        let temp = path.with_file_name(temp_name);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut file = options.open(&temp).map_err(|e| e.to_string())?;
+        let result = (|| {
+            file.write_all(content.as_bytes())
+                .map_err(|e| e.to_string())?;
+            file.sync_all().map_err(|e| e.to_string())?;
+            checked_file(root, dir, name, false)?;
+            std::fs::rename(&temp, &path).map_err(|e| e.to_string())
+        })();
+        let _ = std::fs::remove_file(temp);
+        result
     }
 }
 
@@ -309,12 +368,17 @@ async fn core_list_articles(app: &tauri::AppHandle) -> Result<Vec<ArticleSummary
         }
 
         let id = filename.trim_end_matches(".md").to_string();
-        if !validate_id(&id) { continue; }
-        let Some(content) = read_workspace(&workspace, "drafts", &filename)? else { continue; };
+        if !validate_id(&id) {
+            continue;
+        }
+        let Some(content) = read_workspace(&workspace, "drafts", &filename)? else {
+            continue;
+        };
         let (meta, paragraphs) = parse_draft(&content);
 
-        let state: Option<ReviewState> = read_workspace(&workspace, "state", &format!("{id}.json"))?
-            .and_then(|s| serde_json::from_str(&s).ok());
+        let state: Option<ReviewState> =
+            read_workspace(&workspace, "state", &format!("{id}.json"))?
+                .and_then(|s| serde_json::from_str(&s).ok());
 
         let total = paragraphs.len();
         let reviewed = state
@@ -377,8 +441,12 @@ async fn core_get_article(app: &tauri::AppHandle, id: &str) -> Result<Article, S
             order: paragraphs.iter().map(|p| p.index).collect(),
             submitted: false,
         };
-        write_workspace(&workspace, "state", &format!("{id}.json"),
-            &serde_json::to_string_pretty(&new_state).map_err(|e| e.to_string())?)?;
+        write_workspace(
+            &workspace,
+            "state",
+            &format!("{id}.json"),
+            &serde_json::to_string_pretty(&new_state).map_err(|e| e.to_string())?,
+        )?;
         new_state
     };
 
@@ -407,8 +475,12 @@ async fn core_save_state(
         article_id: id.to_string(),
         ..state
     };
-    write_workspace(&workspace, "state", &format!("{id}.json"),
-        &serde_json::to_string_pretty(&state_with_id).map_err(|e| e.to_string())?)
+    write_workspace(
+        &workspace,
+        "state",
+        &format!("{id}.json"),
+        &serde_json::to_string_pretty(&state_with_id).map_err(|e| e.to_string())?,
+    )
 }
 
 fn format_reviewed_at(timestamp: jiff::Timestamp) -> String {
@@ -438,8 +510,12 @@ async fn core_submit_review(app: &tauri::AppHandle, id: &str) -> Result<(), Stri
     let mut state: ReviewState = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
 
     finalize_review(&mut state)?;
-    write_workspace(&workspace, "state", &format!("{id}.json"),
-        &serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?)?;
+    write_workspace(
+        &workspace,
+        "state",
+        &format!("{id}.json"),
+        &serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?,
+    )?;
 
     let mut round: u32 = 1;
     if let Some(content) = read_workspace(&workspace, "drafts", &format!("{id}.md"))? {
@@ -455,8 +531,12 @@ async fn core_submit_review(app: &tauri::AppHandle, id: &str) -> Result<(), Stri
         "order": state.order,
     });
 
-    write_workspace(&workspace, "reviews", &format!("{id}.json"),
-        &serde_json::to_string_pretty(&review).map_err(|e| e.to_string())?)
+    write_workspace(
+        &workspace,
+        "reviews",
+        &format!("{id}.json"),
+        &serde_json::to_string_pretty(&review).map_err(|e| e.to_string())?,
+    )
 }
 
 // ─── Tauri IPC commands ──────────────────────────────────────────────────────
@@ -548,25 +628,43 @@ async fn lan_submit_review(
 }
 
 fn lan_bind_address(all_interfaces: bool) -> &'static str {
-    if all_interfaces { "0.0.0.0" } else { "127.0.0.1" }
+    if all_interfaces {
+        "0.0.0.0"
+    } else {
+        "127.0.0.1"
+    }
 }
 
-fn lan_url(all_interfaces: bool, port: u16, local_ip: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
-    let address = if all_interfaces { local_ip()? } else { lan_bind_address(false).to_string() };
+fn lan_url(
+    all_interfaces: bool,
+    port: u16,
+    local_ip: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    let address = if all_interfaces {
+        local_ip()?
+    } else {
+        lan_bind_address(false).to_string()
+    };
     Ok(format!("http://{address}:{port}"))
 }
 
 async fn bind_lan_listener(
-    all_interfaces: bool, port: u16, local_ip: impl FnOnce() -> Result<String, String>,
+    all_interfaces: bool,
+    port: u16,
+    local_ip: impl FnOnce() -> Result<String, String>,
 ) -> Result<(tokio::net::TcpListener, String), String> {
     let url = lan_url(all_interfaces, port, local_ip)?;
-    let listener = tokio::net::TcpListener::bind(format!("{}:{port}", lan_bind_address(all_interfaces)))
-        .await.map_err(|e| format!("Port {port} unavailable: {e}"))?;
+    let listener =
+        tokio::net::TcpListener::bind(format!("{}:{port}", lan_bind_address(all_interfaces)))
+            .await
+            .map_err(|e| format!("Port {port} unavailable: {e}"))?;
     Ok((listener, url))
 }
 
 fn lan_token_matches(provided: Option<&str>, token: &str) -> bool {
-    let supplied = provided.and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    let supplied = provided
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
     let actual = Sha256::digest(supplied.as_bytes());
     let expected = Sha256::digest(token.as_bytes());
     let mut difference = 0u8;
@@ -769,7 +867,13 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
-        assert_eq!(bind_lan_listener(true, port, || Err("no local address".into())).await.err().unwrap(), "no local address");
+        assert_eq!(
+            bind_lan_listener(true, port, || Err("no local address".into()))
+                .await
+                .err()
+                .unwrap(),
+            "no local address"
+        );
         assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
     }
 
@@ -790,7 +894,11 @@ mod tests {
         std::fs::remove_file(root_link).unwrap();
         std::fs::create_dir(root.join("state")).unwrap();
         std::fs::write(outside.join("secret.json"), "secret").unwrap();
-        symlink(outside.join("secret.json"), root.join("state").join("bad.json")).unwrap();
+        symlink(
+            outside.join("secret.json"),
+            root.join("state").join("bad.json"),
+        )
+        .unwrap();
         assert!(read_workspace(&root, "state", "bad.json").is_err());
         assert!(write_workspace(&root, "state", "bad.json", "{}").is_err());
         std::fs::remove_dir_all(root.join("state")).unwrap();
@@ -802,11 +910,15 @@ mod tests {
 
     #[test]
     fn workspace_file_paths_stay_contained() {
-        let root = std::env::temp_dir().join(format!("cvp-rust-{}-containment", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("cvp-rust-{}-containment", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir(&root).unwrap();
         assert!(write_workspace(&root, "state", "ok.json", "{}").is_ok());
-        assert_eq!(read_workspace(&root, "state", "ok.json").unwrap(), Some("{}".into()));
+        assert_eq!(
+            read_workspace(&root, "state", "ok.json").unwrap(),
+            Some("{}".into())
+        );
         assert!(checked_file(&root, "state", "../escape.json", false).is_err());
         assert!(checked_file(&root, "state", "/escape.json", false).is_err());
         std::fs::remove_dir_all(&root).unwrap();
