@@ -6,46 +6,6 @@ id = "RUSTSEC-2024-0370"
 reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2024-0411"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0412"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0413"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0414"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0415"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0416"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0417"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0418"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0419"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0420"
-reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
-
-[[IgnoredVulns]]
 id = "RUSTSEC-2024-0429"
 reason = "unmaintained GTK3 bindings pulled by tauri v2 linux target, no fixed version; REVISIT 2026-11-01"
 
