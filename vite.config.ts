@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import { existsSync, readFileSync } from "fs";
 
-const privateDevConfigPath = path.resolve(__dirname, "private/dev-host.json");
+const privateDevConfigPath = path.resolve(import.meta.dirname, "private/dev-host.json");
 const privateDevConfig: { host?: string; allowedHosts?: string[]; hmrHost?: string } =
   existsSync(privateDevConfigPath)
     ? JSON.parse(readFileSync(privateDevConfigPath, "utf-8"))
@@ -20,7 +20,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
   server: {

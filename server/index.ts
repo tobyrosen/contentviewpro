@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs/promises";
 import { existsSync, mkdirSync, readFileSync } from "fs";
 import { fileURLToPath } from "url";
+import { stdout } from "node:process";
 import { watch } from "chokidar";
 import matter from "gray-matter";
 import { requireApiToken, tokenMatches, isLoopback, secureDirectory, readContained, readOptional, writeContained, requireRelative, secureRoot } from "./security.js";
@@ -19,8 +20,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const DATA_DIR = path.resolve(ROOT, process.env.CVP_DATA_DIR || ".");
 const DRAFTS_DIR = path.join(DATA_DIR, "drafts");
-const REVIEWS_DIR = path.join(DATA_DIR, "reviews");
-const STATE_DIR = path.join(DATA_DIR, "state");
 
 if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
 await secureRoot(DATA_DIR);
@@ -61,11 +60,11 @@ interface ParagraphState {
 interface ArticleMeta {
   id: string;
   filename: string;
-  title: string;
-  client: string;
-  type: string;
-  date: string;
-  round: number;
+  title: unknown;
+  client: unknown;
+  type: unknown;
+  date: unknown;
+  round: unknown;
 }
 
 interface ReviewState {
@@ -84,7 +83,7 @@ function validateId(id: string): boolean {
 }
 
 function parseDraft(content: string): {
-  meta: Record<string, any>;
+  meta: Record<string, unknown>;
   paragraphs: Paragraph[];
 } {
   const { data, content: body } = matter(content);
@@ -344,9 +343,10 @@ app.get("/api/patterns", async (_req, res) => {
     }
     const report = JSON.parse(await readContained(INSIGHTS_ROOT, reportPath, [".json"]));
     const counts: Record<string, number> = report.pattern_counts || {};
-    const details: Record<string, any> = report.pattern_details || {};
+    const details: Record<string, Partial<Pick<RankedPattern, "name" | "count" | "examples">>> =
+      report.pattern_details || {};
     // Per-pattern notes-vs-rewrites split is top-level, keyed by pattern id.
-    const patternNoteRewrite: Record<string, any> =
+    const patternNoteRewrite: Record<string, RankedPattern["note_rewrite"]> =
       report.pattern_note_rewrite || {};
 
     const ids = new Set([...Object.keys(counts), ...Object.keys(details)]);
@@ -413,11 +413,11 @@ if (existsSync(distPath)) {
 
 if (process.env.CVP_DISABLE_WATCH !== "1") {
   watch(DRAFTS_DIR, { ignoreInitial: true }).on("all", (event, filepath) => {
-    console.log(`[drafts] ${event}: ${path.basename(filepath)}`);
+    stdout.write(`[drafts] ${event}: ${path.basename(filepath)}\n`);
   });
 }
 
 app.listen(PORT, HOST, () => {
-  console.log(`ContentViewPro server running on http://${HOST}:${PORT}`);
-  console.log(`Watching: ${DRAFTS_DIR}`);
+  stdout.write(`ContentViewPro server running on http://${HOST}:${PORT}\n`);
+  stdout.write(`Watching: ${DRAFTS_DIR}\n`);
 });
