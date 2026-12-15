@@ -222,7 +222,7 @@ default-features = false
 package = "hashbrown"
 
 [dependencies.hashbrown_0_16]
-version = "0.16.0"
+version = "0.17.0"
 features = ["serde"]
 optional = true
 default-features = false
