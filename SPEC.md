@@ -83,7 +83,7 @@ Submitted reviews are written to `reviews/{article-id}.json`:
 4. Reviewer opens a draft, approves or annotates each paragraph, and optionally reorders paragraphs.
 5. App autosaves state to `state/`.
 6. Reviewer submits when all paragraphs are addressed.
-7. App writes review JSON to `reviews/` and marks the state as submitted.
+7. App writes review JSON to `reviews/`, verifies it by reading it back, then marks the state as submitted. Retrying a completed submission keeps the existing feedback.
 
 ## API Surface
 
@@ -130,5 +130,5 @@ commands, a content security policy, and bundled fonts.
 
 - Product name: ContentViewPro
 - Package slug: `contentviewpro`
-- Repository: public repository URL
+- Repository: `https://github.com/tobyrosen/contentviewpro.git`
 - License: MIT

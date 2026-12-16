@@ -143,9 +143,39 @@ fn validate_id(id: &str) -> bool {
             .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
 }
 
-fn finalize_review(state: &mut ReviewState) -> Result<(), String> {
+// IPC and LAN requests can run on different threads. Serialize the synchronous
+// read/modify/write sections, including first-open state creation.
+static REVIEW_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn load_state(workspace: &Path, id: &str) -> Result<Option<ReviewState>, String> {
+    let name = format!("{id}.json");
+    let Some(raw) = read_workspace(workspace, "state", &name)? else {
+        return Ok(None);
+    };
+    let mut state: ReviewState = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
     if state.submitted {
-        return Err("Already submitted".to_string());
+        // Older versions could leave the flag set without writing feedback.
+        checked_dir(workspace, "reviews", true)?;
+        if read_workspace(workspace, "reviews", &name)?.is_none() {
+            state.submitted = false;
+        }
+    }
+    Ok(Some(state))
+}
+
+fn prepare_review(state: &mut ReviewState, draft: &[Paragraph]) -> Result<(), String> {
+    let mut order = state.order.clone();
+    order.sort_unstable();
+    if draft.is_empty()
+        || state.paragraphs.len() != draft.len()
+        || order.into_iter().ne(0..draft.len())
+        || state.paragraphs.iter().zip(draft).any(|(p, source)| {
+            p.index != source.index
+                || p.original.replace("\r\n", "\n") != source.text
+                || !matches!(p.status.as_str(), "approved" | "revised")
+        })
+    {
+        return Err("Review incomplete".into());
     }
 
     for paragraph in &mut state.paragraphs {
@@ -153,7 +183,6 @@ fn finalize_review(state: &mut ReviewState) -> Result<(), String> {
             paragraph.notes = None;
         }
     }
-    state.submitted = true;
     Ok(())
 }
 
@@ -293,9 +322,12 @@ fn set_workspace_path(app: tauri::AppHandle, path: String) -> Result<String, Str
 // ─── Core business logic (shared by IPC + LAN) ───────────────────────────────
 
 async fn core_list_articles(app: &tauri::AppHandle) -> Result<Vec<ArticleSummary>, String> {
-    let workspace = get_workspace(app)?;
-    let drafts_dir = checked_dir(&workspace, "drafts", true)?;
-    checked_dir(&workspace, "state", true)?;
+    list_articles_in(&get_workspace(app)?)
+}
+
+fn list_articles_in(workspace: &Path) -> Result<Vec<ArticleSummary>, String> {
+    let drafts_dir = checked_dir(workspace, "drafts", true)?;
+    checked_dir(workspace, "state", true)?;
 
     let mut summaries = Vec::new();
     for entry in std::fs::read_dir(&drafts_dir)
@@ -310,11 +342,11 @@ async fn core_list_articles(app: &tauri::AppHandle) -> Result<Vec<ArticleSummary
 
         let id = filename.trim_end_matches(".md").to_string();
         if !validate_id(&id) { continue; }
-        let Some(content) = read_workspace(&workspace, "drafts", &filename)? else { continue; };
+        let Some(content) = read_workspace(workspace, "drafts", &filename)? else { continue; };
         let (meta, paragraphs) = parse_draft(&content);
 
-        let state: Option<ReviewState> = read_workspace(&workspace, "state", &format!("{id}.json"))?
-            .and_then(|s| serde_json::from_str(&s).ok());
+        // A bad state file should only hide progress for its own draft.
+        let state = load_state(workspace, &id).ok().flatten();
 
         let total = paragraphs.len();
         let reviewed = state
@@ -360,8 +392,9 @@ async fn core_get_article(app: &tauri::AppHandle, id: &str) -> Result<Article, S
         .ok_or_else(|| "Article not found".to_string())?;
     let (meta, paragraphs) = parse_draft(&content);
 
-    let state = if let Some(raw) = read_workspace(&workspace, "state", &format!("{id}.json"))? {
-        serde_json::from_str::<ReviewState>(&raw).map_err(|e| e.to_string())?
+    let _guard = REVIEW_WRITES.lock().map_err(|e| e.to_string())?;
+    let state = if let Some(state) = load_state(&workspace, id)? {
+        state
     } else {
         let new_state = ReviewState {
             article_id: id.to_string(),
@@ -400,48 +433,65 @@ async fn core_save_state(
         return Err("Invalid article ID".to_string());
     }
 
-    let workspace = get_workspace(app)?;
-    checked_dir(&workspace, "state", true)?;
+    save_state_in(&get_workspace(app)?, id, state)
+}
 
-    let state_with_id = ReviewState {
-        article_id: id.to_string(),
-        ..state
-    };
-    write_workspace(&workspace, "state", &format!("{id}.json"),
-        &serde_json::to_string_pretty(&state_with_id).map_err(|e| e.to_string())?)
+fn save_state_in(workspace: &Path, id: &str, mut state: ReviewState) -> Result<(), String> {
+    let _guard = REVIEW_WRITES.lock().map_err(|e| e.to_string())?;
+    checked_dir(workspace, "state", true)?;
+    if state.submitted || load_state(workspace, id)?.is_some_and(|s| s.submitted) {
+        return Err("Cannot autosave a submitted review".into());
+    }
+    state.article_id = id.to_string();
+    write_workspace(
+        workspace,
+        "state",
+        &format!("{id}.json"),
+        &serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?,
+    )
 }
 
 async fn core_submit_review(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
     if !validate_id(id) {
         return Err("Invalid article ID".to_string());
     }
+    submit_in(&get_workspace(app)?, id)
+}
 
-    let workspace = get_workspace(app)?;
-    checked_dir(&workspace, "reviews", true)?;
-    let raw = read_workspace(&workspace, "state", &format!("{id}.json"))?
-        .ok_or_else(|| "No review state found".to_string())?;
-    let mut state: ReviewState = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-
-    finalize_review(&mut state)?;
-    write_workspace(&workspace, "state", &format!("{id}.json"),
-        &serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?)?;
-
-    let mut round: u32 = 1;
-    if let Some(content) = read_workspace(&workspace, "drafts", &format!("{id}.md"))? {
-        let (meta, _) = parse_draft(&content);
-        round = meta_u32(&meta, "round", 1);
+fn submit_in(workspace: &Path, id: &str) -> Result<(), String> {
+    let _guard = REVIEW_WRITES.lock().map_err(|e| e.to_string())?;
+    let mut state = load_state(workspace, id)?.ok_or("No review state found")?;
+    if state.submitted {
+        return Ok(());
     }
-
+    let content = read_workspace(workspace, "drafts", &format!("{id}.md"))?
+        .ok_or("Article not found")?;
+    let (meta, draft) = parse_draft(&content);
+    prepare_review(&mut state, &draft)?;
     let review = serde_json::json!({
         "source": format!("{id}.md"),
         "reviewedAt": chrono::Utc::now().to_rfc3339(),
-        "round": round,
+        "round": meta_u32(&meta, "round", 1),
         "paragraphs": state.paragraphs,
         "order": state.order,
     });
 
-    write_workspace(&workspace, "reviews", &format!("{id}.json"),
-        &serde_json::to_string_pretty(&review).map_err(|e| e.to_string())?)
+    // Each file is replaced atomically. If interrupted between the two writes,
+    // the state remains editable and a retry replaces the same feedback file.
+    let name = format!("{id}.json");
+    let feedback = serde_json::to_string_pretty(&review).map_err(|e| e.to_string())?;
+    write_workspace(workspace, "reviews", &name, &feedback)?;
+    if read_workspace(workspace, "reviews", &name)?.as_deref() != Some(feedback.as_str()) {
+        return Err("Feedback verification failed".into());
+    }
+
+    state.submitted = true;
+    write_workspace(
+        workspace,
+        "state",
+        &name,
+        &serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?,
+    )
 }
 
 // ─── Tauri IPC commands ──────────────────────────────────────────────────────
@@ -528,6 +578,11 @@ async fn lan_submit_review(
     match core_submit_review(&app, &id).await {
         Ok(()) => axum::Json(serde_json::json!({"ok": true})).into_response(),
         Err(e) if e.contains("not found") => not_found(&e),
+        Err(e) if e == "Review incomplete" => (
+            axum::http::StatusCode::CONFLICT,
+            axum::Json(serde_json::json!({"error": e})),
+        )
+            .into_response(),
         Err(e) => err_response(&e),
     }
 }
@@ -581,16 +636,15 @@ async fn lan_auth(
     next.run(req).await
 }
 
-fn build_lan_router(app: tauri::AppHandle, token: Arc<String>) -> axum::Router {
+fn build_lan_router(token: Arc<String>) -> axum::Router {
     use axum::routing::{get, post, put};
     axum::Router::new()
         .route("/api/articles", get(lan_list_articles))
-        .route("/api/articles/:id", get(lan_get_article))
-        .route("/api/articles/:id/state", put(lan_save_state))
-        .route("/api/articles/:id/submit", post(lan_submit_review))
+        .route("/api/articles/{id}", get(lan_get_article))
+        .route("/api/articles/{id}/state", put(lan_save_state))
+        .route("/api/articles/{id}/submit", post(lan_submit_review))
         .layer(axum::middleware::from_fn(lan_auth))
         .layer(axum::Extension(token))
-        .layer(axum::Extension(app))
 }
 
 #[tauri::command]
@@ -619,7 +673,7 @@ async fn start_lan_server(
     // remains between spawning the server and publishing its UI state.
     let (listener, url) = bind_lan_listener(all_interfaces, port, get_local_ip).await?;
 
-    let router = build_lan_router(app, token);
+    let router = build_lan_router(token).layer(axum::Extension(app));
     *handle = Some(tokio::spawn(async move {
         axum::serve(listener, router).await.ok();
     }));
@@ -768,9 +822,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn finalizing_review_clears_only_approved_notes_and_is_one_way() {
-        let mut state = ReviewState {
+    fn review_fixture(name: &str) -> (PathBuf, ReviewState) {
+        let root = std::env::temp_dir().join(format!("cvp-{}-{name}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        checked_dir(&root, "drafts", true).unwrap();
+        std::fs::write(
+            root.join("drafts/draft-1.md"),
+            "---\nround: 2\n---\nApproved text\n\nNeeds work",
+        )
+        .unwrap();
+        let state = ReviewState {
             article_id: "draft-1".to_string(),
             paragraphs: vec![
                 ParagraphState {
@@ -790,15 +851,108 @@ mod tests {
             submitted: false,
         };
 
-        finalize_review(&mut state).expect("first submission should succeed");
+        save_state_in(&root, "draft-1", state.clone()).unwrap();
+        (root, state)
+    }
 
+    #[test]
+    fn article_list_tolerates_malformed_state() {
+        let (root, _) = review_fixture("listing");
+        submit_in(&root, "draft-1").unwrap();
+        std::fs::write(root.join("drafts/draft-2.md"), "Another draft").unwrap();
+        let broken = root.join("state/draft-2.json");
+        std::fs::write(&broken, "{").unwrap();
+
+        let result = list_articles_in(&root);
+        assert_eq!(std::fs::read_to_string(broken).unwrap(), "{");
+        assert!(load_state(&root, "draft-2").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+
+        let articles = result.unwrap();
+        assert_eq!(articles.len(), 2);
+        let valid = articles.iter().find(|a| a.id == "draft-1").unwrap();
+        assert_eq!((valid.total, valid.reviewed, valid.submitted), (2, 2, true));
+        let damaged = articles.iter().find(|a| a.id == "draft-2").unwrap();
+        assert_eq!(
+            (damaged.total, damaged.reviewed, damaged.submitted),
+            (1, 0, false)
+        );
+    }
+
+    #[test]
+    fn incomplete_review_never_creates_feedback() {
+        let (root, mut state) = review_fixture("pending");
+        for status in ["pending", "unknown"] {
+            state.paragraphs[1].status = status.into();
+            save_state_in(&root, "draft-1", state.clone()).unwrap();
+            assert_eq!(submit_in(&root, "draft-1").unwrap_err(), "Review incomplete");
+            assert!(!root.join("reviews/draft-1.json").exists());
+            assert!(!load_state(&root, "draft-1").unwrap().unwrap().submitted);
+        }
+        state.paragraphs.pop();
+        state.order = vec![0];
+        save_state_in(&root, "draft-1", state.clone()).unwrap();
+        assert_eq!(submit_in(&root, "draft-1").unwrap_err(), "Review incomplete");
+        assert!(!root.join("reviews/draft-1.json").exists());
+        state.submitted = true;
+        assert!(save_state_in(&root, "draft-1", state).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_feedback_write_is_retryable_and_submission_is_idempotent() {
+        let (root, original) = review_fixture("retry");
+        let feedback = root.join("reviews/draft-1.json");
+        let state_file = root.join("state/draft-1.json");
+        let before = std::fs::read(&state_file).unwrap();
+        std::fs::create_dir_all(&feedback).unwrap();
+        assert!(submit_in(&root, "draft-1").is_err());
+        assert_eq!(std::fs::read(&state_file).unwrap(), before);
+        std::fs::remove_dir(&feedback).unwrap();
+
+        submit_in(&root, "draft-1").unwrap();
+        let state: ReviewState =
+            serde_json::from_slice(&std::fs::read(&state_file).unwrap()).unwrap();
+        let bytes = std::fs::read(&feedback).unwrap();
+        let review: Value = serde_json::from_slice(&bytes).unwrap();
         assert!(state.submitted);
         assert_eq!(state.paragraphs[0].notes, None);
-        assert_eq!(state.paragraphs[1].notes.as_deref(), Some("keep this note"),);
+        assert_eq!(state.paragraphs[1].notes.as_deref(), Some("keep this note"));
         assert_eq!(state.order, vec![1, 0]);
-        assert_eq!(
-            finalize_review(&mut state),
-            Err("Already submitted".to_string()),
+        assert_eq!(review["source"], "draft-1.md");
+        assert_eq!(review["round"], 2);
+        assert_eq!(review["paragraphs"], serde_json::json!(state.paragraphs));
+        assert_eq!(review["order"], serde_json::json!(state.order));
+        assert!(save_state_in(&root, "draft-1", original).is_err());
+        submit_in(&root, "draft-1").unwrap();
+        assert_eq!(std::fs::read(&feedback).unwrap(), bytes);
+        assert_eq!(std::fs::read_dir(root.join("reviews")).unwrap().count(), 1);
+
+        // Recover a submitted flag left by an older version with missing feedback.
+        std::fs::remove_file(&feedback).unwrap();
+        assert!(!load_state(&root, "draft-1").unwrap().unwrap().submitted);
+        submit_in(&root, "draft-1").unwrap();
+        assert!(feedback.is_file());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn lan_router_constructs_and_routes_an_article_request() {
+        use axum::{body::Body, http::Request};
+        use tower::ServiceExt;
+
+        // Observe the actual match before auth rejects the anonymous request.
+        let router = build_lan_router(Arc::new("test".into())).layer(
+            axum::middleware::map_request(|request: Request<Body>| async move {
+                let matched = request.extensions().get::<axum::extract::MatchedPath>().unwrap();
+                assert_eq!(matched.as_str(), "/api/articles/{id}");
+                request
+            }),
         );
+        let request = Request::get("/api/articles/draft-1")
+            .body(Body::empty())
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
     }
 }

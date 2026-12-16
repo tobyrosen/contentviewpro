@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
-import { requireApiToken, tokenMatches, requireRelative, readContained, readOptional, writeContained } from "./security.js";
+import { requireApiToken, tokenMatches, requireRelative, readContained, readOptional, writeContained } from "./security.ts";
 
 test("startup policy and digest token checks", () => {
   assert.throws(() => requireApiToken("0.0.0.0", false, ""), /CVP_TOKEN/);
@@ -127,10 +127,26 @@ test("API fails closed at startup and submit returns no local path", async () =>
       assert.equal((await fetch(url)).status, 401);
       assert.equal((await fetch(url, { headers: { Authorization: "Bearer wrong" } })).status, 401);
       const headers = { Authorization: "Bearer secret" };
-      assert.equal((await fetch(url, { headers })).status, 200);
+      const loaded = await fetch(url, { headers });
+      assert.equal(loaded.status, 200);
+      const { state } = await loaded.json();
+      const final = path.join(root, "reviews", "test.json");
+      const pending = await fetch(url + "/submit", { method: "POST", headers });
+      assert.equal(pending.status, 409);
+      await assert.rejects(fs.stat(final), { code: "ENOENT" });
+      assert.equal(JSON.parse(await fs.readFile(path.join(root, "state/test.json"), "utf8")).submitted, false);
+
+      state.paragraphs[0].status = "approved";
+      const saved = await fetch(url + "/state", {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(state),
+      });
+      assert.equal(saved.status, 200);
       const submit = await fetch(url + "/submit", { method: "POST", headers });
       assert.equal(submit.status, 200);
       assert.deepEqual(await submit.json(), { ok: true });
+      assert.deepEqual(JSON.parse(await fs.readFile(final, "utf8")).paragraphs, state.paragraphs);
     } finally {
       server.kill();
       if (server.exitCode === null) await new Promise((resolve) => server.on("exit", resolve));

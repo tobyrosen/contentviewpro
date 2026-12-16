@@ -50,9 +50,9 @@ First paragraph goes here.
 Second paragraph goes here.
 ```
 
-## Install
+## Workspace
 
-Download the latest release from this repository's Releases page, open ContentViewPro, and choose a workspace folder on first launch.
+Choose a private workspace folder on first launch of the desktop app. See [Build from source](#build-from-source) for setup.
 
 Your workspace should contain these folders:
 
@@ -65,7 +65,7 @@ workspace/
 
 The app creates missing folders as needed.
 
-## Development
+## Build from source
 
 Requirements:
 
@@ -74,13 +74,15 @@ Requirements:
 - Tauri 2 platform prerequisites for your operating system
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/tobyrosen/contentviewpro.git
 cd contentviewpro
 npm ci
 npm run tauri:dev
 ```
 
-For browser-mode development, run:
+Use `npm run tauri:build` to build the desktop app for your platform.
+
+For browser-mode development, set `CVP_TOKEN` to a private value in the server environment and run the development command.
 
 ```bash
 npm run dev
@@ -88,25 +90,25 @@ npm run dev
 
 Browser mode starts the local Express API on `127.0.0.1:3033` and Vite on `localhost:5173`.
 By default, the Express API reads and writes repository-root `drafts/`, `state/`,
-and `reviews/`. Set `CVP_DATA_DIR` to use another workspace folder;
+and `reviews/`. Set `CVP_DATA_DIR` to use another workspace folder.
 `CVP_DATA_DIR=data` preserves the older browser workspace location.
 
-Local browser use on loopback works without authentication. Set `CVP_TOKEN`
-to enable bearer authentication; it is required when `HOST` is not loopback
-or Insights is configured. Enter the same token at browser sign-in. The token
+The loopback API can run without a token when Insights is disabled. The
+browser UI still presents a sign-in screen. Set `CVP_TOKEN` and enter the same
+value there. The API requires a token for non-loopback hosts or Insights. The token
 is kept only for the current tab and cleared after an unauthorized response.
 
 To enable Insights, set `CVP_INSIGHTS_ROOT` to an absolute directory containing
 your own reports, then set `CVP_MINER_DIR` to a relative directory of
 `run-*.json` files and/or `CVP_VOICE_SPEC` to a relative Markdown filename.
-No reports are bundled. Paths must stay inside the Insights root; symlinks
+No reports are bundled. Paths must stay inside the Insights root. Symlinks
 and non-regular files are rejected. Workspace directories and files must also
 be regular, non-symlink paths.
 
 The desktop local API requires `CVP_LAN_TOKEN` in the app process environment
 and starts on `127.0.0.1`. To bind all interfaces, select **Allow other devices**
 and confirm the dashboard warning. Requests use bearer authentication. This
-mode uses plaintext HTTP: use a trusted network because a network observer
+mode uses plaintext HTTP. Use a trusted network because a network observer
 can capture the token. The desktop API does not serve the browser frontend.
 
 ## Scripts
@@ -115,7 +117,7 @@ can capture the token. The desktop API does not serve the browser frontend.
 - `npm run tauri:dev` - start the Tauri desktop app in development mode
 - `npm run build` - build the Vite frontend
 - `npm run lint` - run ESLint
-- `npm test` - run Node security tests, TypeScript type checking, and the frontend build
+- `npm test` - run Node tests, TypeScript type checking, and the frontend build
 - `npm run test:gate` - run Node and Rust tests, type checking, the frontend build, and
   a Rust library compile check
 - `npm run tauri:build` - build the desktop app
@@ -126,7 +128,7 @@ See [PROTOCOL.md](./PROTOCOL.md) for the file formats and review-cycle contract 
 
 ## Releases
 
-Versions are cut automatically by release-please after Conventional Commit messages are merged to `main`. Download built desktop apps from the [Releases](https://github.com/tobyrosen/contentviewpro/releases) page.
+Check the [Releases](https://github.com/tobyrosen/contentviewpro/releases) page for version notes and any assets available for your platform.
 
 ## Roadmap
 
@@ -135,7 +137,7 @@ Versions are cut automatically by release-please after Conventional Commit messa
 
 ## Contributing
 
-Issues and pull requests are welcome. Use Conventional Commits for PR titles and commits because release-please uses them to determine version bumps and changelog entries.
+For sensitive reports, follow [SECURITY.md](SECURITY.md). For other feedback, issues and pull requests are welcome. Use Conventional Commits for PR titles and commits because release-please uses them to determine version bumps and changelog entries.
 
 ## License
 

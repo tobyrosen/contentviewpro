@@ -401,6 +401,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tokio",
+ "tower",
 ]
 
 [[package]]

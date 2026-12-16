@@ -6,7 +6,9 @@ import { existsSync, mkdirSync, readFileSync } from "fs";
 import { fileURLToPath } from "url";
 import { watch } from "chokidar";
 import matter from "gray-matter";
-import { requireApiToken, tokenMatches, isLoopback, secureDirectory, readContained, readOptional, writeContained, requireRelative, secureRoot } from "./security.js";
+import { createReviewStore, ReviewError } from "./review.ts";
+import type { ReviewState } from "../src/lib/api.ts";
+import { requireApiToken, tokenMatches, isLoopback, secureDirectory, readContained, readOptional, requireRelative, secureRoot } from "./security.ts";
 
 const PORT = parseInt(process.env.PORT || "3033", 10);
 // Bind loopback by default. The frontend reaches the
@@ -19,8 +21,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const DATA_DIR = path.resolve(ROOT, process.env.CVP_DATA_DIR || ".");
 const DRAFTS_DIR = path.join(DATA_DIR, "drafts");
-const REVIEWS_DIR = path.join(DATA_DIR, "reviews");
-const STATE_DIR = path.join(DATA_DIR, "state");
+const reviews = createReviewStore(DATA_DIR);
 
 if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
 await secureRoot(DATA_DIR);
@@ -51,13 +52,6 @@ interface Paragraph {
   text: string;
 }
 
-interface ParagraphState {
-  index: number;
-  original: string;
-  status: "pending" | "approved" | "revised";
-  notes: string | null;
-}
-
 interface ArticleMeta {
   id: string;
   filename: string;
@@ -66,13 +60,6 @@ interface ArticleMeta {
   type: string;
   date: string;
   round: number;
-}
-
-interface ReviewState {
-  articleId: string;
-  paragraphs: ParagraphState[];
-  order: number[];
-  submitted: boolean;
 }
 
 function filenameToId(filename: string): string {
@@ -87,7 +74,7 @@ function parseDraft(content: string): {
   meta: Record<string, any>;
   paragraphs: Paragraph[];
 } {
-  const { data, content: body } = matter(content);
+  const { data, content: body } = matter(content.replace(/\r\n/g, "\n"));
   const paragraphs = body
     .split(/\n\s*\n/)
     .map((p) => p.trim())
@@ -128,16 +115,6 @@ async function getArticles(): Promise<ArticleMeta[]> {
   return articles;
 }
 
-async function getState(articleId: string): Promise<ReviewState | null> {
-  const raw = await readOptional(DATA_DIR, `state/${articleId}.json`, [".json"]);
-  if (raw === null) return null;
-  return JSON.parse(raw);
-}
-
-async function saveState(articleId: string, state: ReviewState): Promise<void> {
-  await writeContained(DATA_DIR, `state/${articleId}.json`, JSON.stringify(state, null, 2));
-}
-
 const app = express();
 app.use(cors({ origin: ALLOWED_ORIGIN, credentials: true }));
 app.use(express.json());
@@ -167,7 +144,7 @@ app.get("/api/articles", async (_req, res) => {
     const articles = await getArticles();
     const enriched = await Promise.all(
       articles.map(async (article) => {
-        const state = await getState(article.id);
+        const state = await reviews.get(article.id);
         const content = await readContained(DATA_DIR, `drafts/${article.filename}`, [".md"]);
         const { paragraphs } = parseDraft(content);
         const total = paragraphs.length;
@@ -206,22 +183,7 @@ app.get("/api/articles/:id", async (req, res) => {
 
     const { meta, paragraphs } = parseDraft(content);
 
-    let state = await getState(id);
-    if (!state) {
-      state = {
-        articleId: id,
-        paragraphs: paragraphs.map((p) => ({
-          index: p.index,
-          original: p.text,
-          status: "pending",
-          notes: null,
-        })),
-        order: paragraphs.map((p) => p.index),
-        submitted: false,
-      };
-      await saveState(id, state);
-    }
-
+    const state = await reviews.open(id, paragraphs);
     res.json({ id, filename, meta, paragraphs, state });
   } catch (err) {
     console.error("GET /api/articles/:id", err);
@@ -241,10 +203,13 @@ app.put("/api/articles/:id/state", async (req, res) => {
   }
 
   try {
-    const state: ReviewState = { ...req.body, articleId: id };
-    await saveState(id, state);
+    await reviews.save(id, req.body);
     res.json({ ok: true });
   } catch (err) {
+    if (err instanceof ReviewError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
     console.error("PUT /api/articles/:id/state", err);
     res.status(500).json({ error: "Failed to save state" });
   }
@@ -258,42 +223,15 @@ app.post("/api/articles/:id/submit", async (req, res) => {
   }
 
   try {
-    const state = await getState(id);
-    if (!state) {
-      res.status(404).json({ error: "No review state found" });
-      return;
-    }
-
-    if (state.submitted) {
-      res.status(409).json({ error: "Already submitted" });
-      return;
-    }
-
-    // Enforce: approved paragraphs must have notes: null
-    const paragraphs = state.paragraphs.map((p) =>
-      p.status === "approved" ? { ...p, notes: null } : p,
-    );
-    state.submitted = true;
-    state.paragraphs = paragraphs;
-    await saveState(id, state);
-
-    const review: Record<string, unknown> = {
-      source: `${id}.md`,
-      reviewedAt: new Date().toISOString(),
-      round: 1,
-      paragraphs: state.paragraphs,
-      order: state.order,
-    };
-
     const content = await readOptional(DATA_DIR, `drafts/${id}.md`, [".md"]);
-    if (content !== null) {
-      const { meta } = parseDraft(content);
-      if (meta.round) review.round = meta.round;
-    }
-
-    await writeContained(DATA_DIR, `reviews/${id}.json`, JSON.stringify(review, null, 2));
+    if (content === null) throw new ReviewError(404, "Article not found");
+    await reviews.submit(id, parseDraft(content));
     res.json({ ok: true });
   } catch (err) {
+    if (err instanceof ReviewError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
     console.error("POST /api/articles/:id/submit", err);
     res.status(500).json({ error: "Failed to submit review" });
   }
