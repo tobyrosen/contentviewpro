@@ -377,6 +377,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tokio",
+ "tower",
  "yaml_serde",
 ]
 

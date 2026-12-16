@@ -1,13 +1,12 @@
 # ContentViewPro — Agent Protocol
 
-Version: 1.0
-Date: 2026-04-27
+Use this file contract to exchange Markdown drafts and JSON feedback with a human reviewer. The writing agent handles critique, fact-checking, revision and final delivery. ContentViewPro records the reviewer’s decisions.
 
-This document defines the contract between AI writing agents and ContentViewPro. It is platform-agnostic — any agent (Claude, GPT, Gemini, or otherwise) that follows this protocol can integrate with ContentViewPro.
+## Choose the workspace
 
-ContentViewPro is a human review layer, not an AI tool. The agent writes, the human judges. This protocol defines what the agent must do before, during, and after each review cycle.
+Use the folder the reviewer selected on first launch in the desktop app. In browser mode, the server uses `CVP_DATA_DIR`, resolved relative to the repository root if it is a relative path. The default is the repository root. All paths below are relative to that workspace.
 
----
+Use ordinary files and directories. Keep each draft unchanged once opened, and use a fresh filename for each round. Run one review backend per workspace at a time.
 
 ## The Review Loop
 
@@ -23,14 +22,14 @@ Agent reads feedback from reviews/
   → Revises flagged paragraphs
   → Drops revised draft (round + 1) to drafts/
 Repeat until all paragraphs approved
-  → Final markdown compiled and delivered
+  → Agent compiles and delivers final Markdown
 ```
 
 ---
 
 ## Subagent Writing Rules
 
-Before any draft is dropped to `drafts/`, the writing agent must complete two internal passes. These are not optional and are not visible to the human reviewer — they happen before the draft enters the review queue.
+The writing agent completes both passes before handing off a draft. ContentViewPro does not run or enforce these checks.
 
 ### Pass 1 — Self-Critique
 
@@ -65,7 +64,7 @@ After completing the draft, re-read it with fresh eyes and apply these criteria.
 Before dropping, verify any factual claims in the draft. For each claim, the agent must either:
 
 - Confirm it from a known reliable source, OR
-- Mark it in the notes field as unverified so the human reviewer can check
+- Flag it inline in the draft so the human reviewer can check
 
 #### What to check
 
@@ -76,25 +75,25 @@ Before dropping, verify any factual claims in the draft. For each claim, the age
 - Legal or regulatory claims: flag for professional review if outside the agent's confidence
 
 **How to handle unverified claims**
-Do not remove claims you cannot verify. Instead, add a note to that paragraph:
+Append an inline marker to the same paragraph before saving the draft.
 
 ```text
 [FACT-CHECK NEEDED: "X statistic" — source unknown. Please verify before publishing.]
 ```
 
-This note becomes visible to the reviewer in the notes panel and can be addressed before the round is submitted.
+The marker remains part of the original paragraph text. The notes panel starts empty. The reviewer enters comments and rewrites separately.
 
 ---
 
 ## Draft Format
 
-Markdown files with YAML frontmatter. Filename should be slug-style, descriptive, with round suffix.
+Use Markdown with YAML frontmatter. For compatibility across both modes, use only ASCII letters, digits, hyphens and underscores in the filename stem. Give each round a unique stem and a lowercase `.md` extension.
 
 ```text
 {slug}-r{round}.md
 ```
 
-Example: `example-article-r1.md`
+For example, use `example-article-r1.md`. Set the integer `round` in frontmatter too. The app defaults to 1 when the field is absent and does not infer it from the filename.
 
 ### Frontmatter
 
@@ -103,7 +102,7 @@ Example: `example-article-r1.md`
 title: "Full article title"
 client: "Client name or 'internal'"
 type: "content type (e.g. blog-post, short-form, long-form)"
-date: YYYY-MM-DD
+date: "2026-04-27"
 round: 1
 ---
 ```
@@ -116,7 +115,7 @@ Paragraphs separated by blank lines. No heading hierarchy required — the app t
 
 ## Review Output Format
 
-After the human submits, ContentViewPro writes a JSON file to `reviews/` with the same filename stem:
+Review every paragraph by approving it or entering revision notes. Wait for autosave to finish. If it fails, use **Retry save** or keep editing. Submit after all changes are saved. For `drafts/example-article-r1.md`, the feedback file is `reviews/example-article-r1.json`.
 
 ```json
 {
@@ -149,30 +148,36 @@ After the human submits, ContentViewPro writes a JSON file to `reviews/` with th
 
 ## Reading Feedback and Revising
 
-On receiving a review JSON:
+Use the submitted JSON to prepare the next round.
 
 1. **Approved paragraphs**: carry forward unchanged (preserving reviewer's intended order)
 2. **Revised paragraphs**: treat the `notes` field as instruction. If it contains a full rewrite, clean and polish it. If it contains direction only, rewrite the paragraph to satisfy that direction.
-3. **Fact-check notes from Pass 2**: these appear in `notes` — resolve them or escalate to the reviewer
+3. **Inline fact-check markers** appear in `original`. Resolve them or escalate to the reviewer before delivery.
 4. **Order**: assemble the final draft in the sequence defined by `order`, not the original paragraph order
 5. **Round increment**: write the revision as `{slug}-r{round+1}.md`
 
-Do not ask clarifying questions between rounds. The review JSON contains all instructions. If a note is ambiguous, make your best interpretation and flag it in your Pass 1 critique of the revision.
+If a note is ambiguous, flag the uncertainty during your next self-critique.
 
 ---
 
 ## Filesystem Interface
 
-ContentViewPro watches the filesystem. There are no API calls required.
+No API calls are required. The desktop dashboard polls for drafts every two seconds. In browser mode, reload the dashboard or return to it to see new files. The server watcher only logs changes.
 
-| Action                  | Path                                                                    |
-| ----------------------- | ----------------------------------------------------------------------- |
-| Drop draft              | `{app_root}/drafts/{filename}.md`                                       |
-| Check review status     | `{app_root}/state/{filename}.json` — present = in progress or submitted |
-| Pull completed feedback | `{app_root}/reviews/{filename}.json` — present = review submitted       |
-| Drop revision           | `{app_root}/drafts/{slug}-r{round+1}.md`                                |
+| Workspace path | Purpose |
+| --- | --- |
+| `drafts/{id}.md` | The agent places a complete draft here. The ID is the filename stem. |
+| `state/{id}.json` | Opening a draft creates state with `pending` paragraphs and null notes. The app owns this file. |
+| `reviews/{id}.json` | The app writes feedback as JSON and verifies it before setting `submitted` in state. |
 
-`app_root` is configured per deployment. Set it to the directory where you installed ContentViewPro.
+Wait for `submitted: true` in state and a matching review file before consuming feedback. An interruption between the two file replacements can leave feedback on disk while the state is still open. Retry submission in the app. The same path is reused.
+
+### Two-round example
+
+1. Place `example-r1.md` in `drafts/` with `round: 1` and two blocks, `Opening.` and `Claim. [FACT-CHECK NEEDED]`.
+2. Approve block 0, add the note `Add a source.` to block 1 and move block 1 first. On submission, `reviews/example-r1.json` contains `order: [1, 0]`. The inline marker is in block 1’s `original`.
+3. The agent verifies the claim and writes `drafts/example-r2.md` with `round: 2`, a sourced claim first and `Opening.` second. Both start pending. Round 1 stays intact.
+4. After approval and submission of round 2, the agent reads `reviews/example-r2.json` and assembles the final Markdown.
 
 ---
 
@@ -193,7 +198,7 @@ Do not drop partial drafts. The file in `drafts/` should always represent a comp
 
 - `round: 1` — first submission
 - `round: 2+` — revisions
-- Old round files remain in `drafts/` (reviewed versions auto-archived by the app)
+- Old rounds stay in the workspace until the reviewer or agent manually archives the corresponding draft, state and review files together.
 - Never overwrite a previous round file
 
 ---
@@ -202,5 +207,5 @@ Do not drop partial drafts. The file in `drafts/` should always represent a comp
 
 - How the agent generates its initial outline (out of scope — use your own process)
 - Voice, tone, or style guides (supply these separately; they don't belong in this protocol)
-- Distribution or publishing (ContentViewPro outputs clean markdown; publishing is downstream)
+- Archival, Markdown compilation, distribution and publishing are external steps. ContentViewPro outputs JSON feedback.
 - AI-assisted fact-checking tools (the agent is responsible for Pass 2; tooling is the agent's choice)

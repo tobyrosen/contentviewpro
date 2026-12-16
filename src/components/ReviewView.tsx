@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   DndContext,
@@ -22,57 +22,53 @@ import {
   type Article,
   type ReviewState,
 } from "../lib/api";
+import { createAutosave, type SaveStatus } from "../lib/autosave";
 import ParagraphCard from "./ParagraphCard";
 
 export default function ReviewView() {
   const { id } = useParams<{ id: string }>();
+  return id ? <ArticleReview key={id} id={id} /> : null;
+}
+
+function ArticleReview({ id }: { id: string }) {
   const navigate = useNavigate();
   const [article, setArticle] = useState<Article | null>(null);
   const [state, setState] = useState<ReviewState | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("saved");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Coalescing save queue: serializes saves, always writes the latest state
-  const saveQueueRef = useRef<{
-    promise: Promise<void>;
-    next: ReviewState | null;
-  }>({
-    promise: Promise.resolve(),
-    next: null,
-  });
+  const [loadError, setLoadError] = useState(false);
+  const [submitError, setSubmitError] = useState(false);
+  const [autosave] = useState(() =>
+    createAutosave<ReviewState>((edit) => saveReviewState(id, edit), setSaveStatus),
+  );
 
   useEffect(() => {
-    if (!id) return;
+    let active = true;
     fetchArticle(id)
       .then((data) => {
+        if (!active) return;
         setArticle(data);
         setState(data.state);
       })
-      .catch(() => setError("Failed to load article."));
+      .catch(() => { if (active) setLoadError(true); });
+    return () => { active = false; };
   }, [id]);
 
-  const persist = useCallback(
-    (updated: ReviewState) => {
-      if (!id) return;
-      setState(updated);
-      saveQueueRef.current.next = updated;
-      saveQueueRef.current.promise = saveQueueRef.current.promise.then(
-        async () => {
-          const toSave = saveQueueRef.current.next;
-          if (!toSave) return;
-          saveQueueRef.current.next = null;
-          setSaving(true);
-          try {
-            await saveReviewState(id, toSave);
-          } finally {
-            setSaving(false);
-          }
-        },
-      );
-    },
-    [id],
-  );
+  useEffect(() => {
+    if (saveStatus === "saved") return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [saveStatus]);
+
+  function persist(updated: ReviewState) {
+    setSubmitError(false);
+    setState(updated);
+    void autosave.edit(updated);
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -81,10 +77,10 @@ export default function ReviewView() {
     }),
   );
 
-  if (error) {
+  if (loadError) {
     return (
       <div className="max-w-5xl mx-auto px-6 py-10">
-        <p style={{ color: "var(--color-revised)" }}>{error}</p>
+        <p style={{ color: "var(--color-revised)" }}>Failed to load article.</p>
       </div>
     );
   }
@@ -97,13 +93,14 @@ export default function ReviewView() {
     );
   }
 
-  const readonly = state.submitted;
+  const readonly = state.submitted || submitting;
   const orderedParagraphs = state.order.map((idx) => state.paragraphs[idx]);
   const reviewed = state.paragraphs.filter(
-    (p) => p.status !== "pending",
+    (p) => p.status === "approved" || p.status === "revised",
   ).length;
   const total = state.paragraphs.length;
-  const allReviewed = reviewed === total;
+  const allReviewed = total > 0 && reviewed === total;
+  const canSubmit = allReviewed && !readonly && saveStatus === "saved";
   const progress = total > 0 ? (reviewed / total) * 100 : 0;
 
   function handleApprove(index: number) {
@@ -156,14 +153,14 @@ export default function ReviewView() {
   }
 
   async function handleSubmit() {
-    if (!id || readonly) return;
+    if (!canSubmit || autosave.dirty()) return;
+    setSubmitError(false);
     setSubmitting(true);
     try {
-      await saveQueueRef.current.promise; // flush any pending save
       await submitReview(id);
       navigate("/");
     } catch {
-      setError("Failed to submit review. Please try again.");
+      setSubmitError(true);
       setSubmitting(false);
     }
   }
@@ -173,14 +170,19 @@ export default function ReviewView() {
       {/* Header */}
       <div className="flex items-center justify-between mb-2">
         <button
-          onClick={() => navigate("/")}
+          disabled={submitting}
+          onClick={() => {
+            if (!autosave.dirty() || window.confirm("Leave with unsaved changes?")) {
+              navigate("/");
+            }
+          }}
           className="text-sm transition-colors"
           style={{ color: "var(--color-text-muted)" }}
         >
           &larr; Dashboard
         </button>
         <div className="flex items-center gap-3">
-          {saving && (
+          {saveStatus === "saving" && (
             <span
               className="text-xs"
               style={{ color: "var(--color-text-muted)" }}
@@ -216,6 +218,17 @@ export default function ReviewView() {
           <span>Round {article.meta.round}</span>
         )}
       </div>
+
+      {saveStatus === "failed" && (
+        <div role="alert" className="mb-4" style={{ color: "var(--color-revised)" }}>
+          Changes are unsaved. Keep editing or retry before submitting.{" "}
+          <button className="underline" onClick={() => void autosave.retry()}>
+            Retry save
+          </button>
+        </div>
+      )}
+
+      {total === 0 && <p role="alert">This draft has no paragraphs.</p>}
 
       {/* Progress bar */}
       <div className="flex items-center gap-3 mb-8">
@@ -266,23 +279,30 @@ export default function ReviewView() {
 
       {/* Submit */}
       {!state.submitted && (
-        <div className="mt-8 flex justify-end">
+        <div className="mt-8 flex items-center justify-end gap-4">
+          {submitError && (
+            <p role="alert" style={{ color: "var(--color-revised)" }}>
+              Failed to submit review. Please try again.
+            </p>
+          )}
           <button
             onClick={handleSubmit}
-            disabled={!allReviewed || submitting}
+            disabled={!canSubmit}
             className="px-6 py-3 rounded-lg font-semibold text-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             style={{
-              background: allReviewed
+              background: canSubmit
                 ? "var(--color-primary)"
                 : "var(--color-border)",
-              color: allReviewed ? "#fff" : "var(--color-text-muted)",
+              color: canSubmit ? "#fff" : "var(--color-text-muted)",
             }}
           >
             {submitting
               ? "Submitting..."
-              : allReviewed
-                ? "Submit Review"
-                : `${total - reviewed} paragraphs remaining`}
+              : saveStatus === "failed"
+                ? "Unsaved changes"
+                : allReviewed
+                  ? "Submit Review"
+                  : `${total - reviewed} paragraphs remaining`}
           </button>
         </div>
       )}

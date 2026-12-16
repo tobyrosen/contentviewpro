@@ -1,5 +1,7 @@
 node_modules/
 dist/
+.env
+.env.local
 
 # Working data — local only, never committed
 drafts/

@@ -29,6 +29,9 @@ tokio = { version = "1.53.3", features = ["full"] }
 # Tauri uses serde_with without Chrono. Cargo still locks its weak feature forwards.
 serde_with = { path = "vendor/serde_with-3.21.0" }
 
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
 [profile.release]
 codegen-units = 1
 lto = true
