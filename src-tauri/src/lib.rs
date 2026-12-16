@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::io::{Read, Write};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use tauri::Manager;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
@@ -86,7 +86,7 @@ fn parse_draft(content: &str) -> (HashMap<String, Value>, Vec<Paragraph>) {
         if let Some(end) = rest.find("\n---\n") {
             let yaml = &rest[..end];
             body = &rest[end + 5..];
-            if let Ok(Value::Object(map)) = serde_yaml::from_str::<Value>(yaml) {
+            if let Ok(Value::Object(map)) = yaml_serde::from_str::<Value>(yaml) {
                 for (key, v) in map {
                     meta.insert(key, v);
                 }
@@ -200,17 +200,26 @@ fn get_workspace(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 
 fn checked_root(root: &Path) -> Result<PathBuf, String> {
     let meta = std::fs::symlink_metadata(root).map_err(|e| e.to_string())?;
-    if meta.file_type().is_symlink() || !meta.is_dir() { return Err("Unsafe workspace root".into()); }
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("Unsafe workspace root".into());
+    }
     root.canonicalize().map_err(|e| e.to_string())
 }
 
 fn checked_dir(root: &Path, name: &str, create: bool) -> Result<PathBuf, String> {
     let root = checked_root(root)?;
-    if !matches!(name, "drafts" | "state" | "reviews") { return Err("Invalid workspace directory".into()); }
+    if !matches!(name, "drafts" | "state" | "reviews") {
+        return Err("Invalid workspace directory".into());
+    }
     let dir = root.join(name);
-    if create && !dir.exists() { std::fs::create_dir(&dir).map_err(|e| e.to_string())?; }
+    if create && !dir.exists() {
+        std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    }
     let meta = std::fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
-    if meta.file_type().is_symlink() || !meta.is_dir() || dir.canonicalize().map_err(|e| e.to_string())? != dir {
+    if meta.file_type().is_symlink()
+        || !meta.is_dir()
+        || dir.canonicalize().map_err(|e| e.to_string())? != dir
+    {
         return Err("Unsafe workspace directory".into());
     }
     Ok(dir)
@@ -218,15 +227,27 @@ fn checked_dir(root: &Path, name: &str, create: bool) -> Result<PathBuf, String>
 
 fn checked_file(root: &Path, dir: &str, name: &str, create_dir: bool) -> Result<PathBuf, String> {
     let parent = checked_dir(root, dir, create_dir)?;
-    if !name.starts_with('.') && !name.contains('/') && !name.contains('\\') &&
-       ((dir == "drafts" && name.ends_with(".md")) ||
-        (dir != "drafts" && name.ends_with(".json"))) {
+    if !name.starts_with('.')
+        && !name.contains('/')
+        && !name.contains('\\')
+        && ((dir == "drafts" && name.ends_with(".md"))
+            || (dir != "drafts" && name.ends_with(".json")))
+    {
         let path = parent.join(name);
         match std::fs::symlink_metadata(&path) {
-            Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => return Err("Unsafe workspace file".into()),
-            Ok(_) if !path.canonicalize().map_err(|e| e.to_string())?.starts_with(checked_root(root)?) => return Err("File outside workspace".into()),
-            Ok(_) => {},
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+                return Err("Unsafe workspace file".into())
+            }
+            Ok(_)
+                if !path
+                    .canonicalize()
+                    .map_err(|e| e.to_string())?
+                    .starts_with(checked_root(root)?) =>
+            {
+                return Err("File outside workspace".into())
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.to_string()),
         }
         return Ok(path);
@@ -236,14 +257,23 @@ fn checked_file(root: &Path, dir: &str, name: &str, create_dir: bool) -> Result<
 
 fn read_workspace(root: &Path, dir: &str, name: &str) -> Result<Option<String>, String> {
     let path = checked_file(root, dir, name, false)?;
-    if !path.exists() { return Ok(None); }
+    if !path.exists() {
+        return Ok(None);
+    }
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.custom_flags(libc::O_NOFOLLOW); }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
     let mut file = options.open(path).map_err(|e| e.to_string())?;
-    if !file.metadata().map_err(|e| e.to_string())?.is_file() { return Err("Unsafe workspace file".into()); }
+    if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err("Unsafe workspace file".into());
+    }
     let mut content = String::new();
-    file.read_to_string(&mut content).map_err(|e| e.to_string())?;
+    file.read_to_string(&mut content)
+        .map_err(|e| e.to_string())?;
     Ok(Some(content))
 }
 
@@ -253,40 +283,69 @@ fn write_workspace(root: &Path, dir: &str, name: &str, content: &str) -> Result<
     #[cfg(not(unix))]
     let path = checked_file(root, dir, name, true)?;
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let temp_name = format!(".cvp-{}-{}.tmp", std::process::id(), NEXT_TEMP.fetch_add(1, Ordering::Relaxed));
-    #[cfg(unix)] {
+    let temp_name = format!(
+        ".cvp-{}-{}.tmp",
+        std::process::id(),
+        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+    );
+    #[cfg(unix)]
+    {
         use rustix::fs::{openat, renameat, unlinkat, AtFlags, Mode, OFlags, CWD};
         // Keep both directory levels open so a rename of a checked path cannot
         // redirect the temporary file or the final rename outside this root.
-        let root_fd = openat(CWD, checked_root(root)?, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW, Mode::empty())
-            .map_err(|e| e.to_string())?;
-        let dir_fd = openat(&root_fd, dir, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW, Mode::empty())
-            .map_err(|e| e.to_string())?;
-        let fd = openat(&dir_fd, temp_name.as_str(), OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW, Mode::RUSR | Mode::WUSR)
-            .map_err(|e| e.to_string())?;
+        let root_fd = openat(
+            CWD,
+            checked_root(root)?,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )
+        .map_err(|e| e.to_string())?;
+        let dir_fd = openat(
+            &root_fd,
+            dir,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )
+        .map_err(|e| e.to_string())?;
+        let fd = openat(
+            &dir_fd,
+            temp_name.as_str(),
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .map_err(|e| e.to_string())?;
         let mut file = std::fs::File::from(fd);
         let result = (|| {
-            file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+            file.write_all(content.as_bytes())
+                .map_err(|e| e.to_string())?;
             file.sync_all().map_err(|e| e.to_string())?;
             renameat(&dir_fd, temp_name.as_str(), &dir_fd, name).map_err(|e| e.to_string())
         })();
-        if result.is_err() { let _ = unlinkat(&dir_fd, temp_name.as_str(), AtFlags::empty()); }
-        return result;
+        if result.is_err() {
+            let _ = unlinkat(&dir_fd, temp_name.as_str(), AtFlags::empty());
+        }
+        result
     }
-    #[cfg(not(unix))] {
-    let temp = path.with_file_name(temp_name);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.custom_flags(libc::O_NOFOLLOW); }
-    let mut file = options.open(&temp).map_err(|e| e.to_string())?;
-    let result = (|| {
-        file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
-        checked_file(root, dir, name, false)?;
-        std::fs::rename(&temp, &path).map_err(|e| e.to_string())
-    })();
-    let _ = std::fs::remove_file(temp);
-    result
+    #[cfg(not(unix))]
+    {
+        let temp = path.with_file_name(temp_name);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut file = options.open(&temp).map_err(|e| e.to_string())?;
+        let result = (|| {
+            file.write_all(content.as_bytes())
+                .map_err(|e| e.to_string())?;
+            file.sync_all().map_err(|e| e.to_string())?;
+            checked_file(root, dir, name, false)?;
+            std::fs::rename(&temp, &path).map_err(|e| e.to_string())
+        })();
+        let _ = std::fs::remove_file(temp);
+        result
     }
 }
 
@@ -341,8 +400,12 @@ fn list_articles_in(workspace: &Path) -> Result<Vec<ArticleSummary>, String> {
         }
 
         let id = filename.trim_end_matches(".md").to_string();
-        if !validate_id(&id) { continue; }
-        let Some(content) = read_workspace(workspace, "drafts", &filename)? else { continue; };
+        if !validate_id(&id) {
+            continue;
+        }
+        let Some(content) = read_workspace(workspace, "drafts", &filename)? else {
+            continue;
+        };
         let (meta, paragraphs) = parse_draft(&content);
 
         // A bad state file should only hide progress for its own draft.
@@ -410,8 +473,12 @@ async fn core_get_article(app: &tauri::AppHandle, id: &str) -> Result<Article, S
             order: paragraphs.iter().map(|p| p.index).collect(),
             submitted: false,
         };
-        write_workspace(&workspace, "state", &format!("{id}.json"),
-            &serde_json::to_string_pretty(&new_state).map_err(|e| e.to_string())?)?;
+        write_workspace(
+            &workspace,
+            "state",
+            &format!("{id}.json"),
+            &serde_json::to_string_pretty(&new_state).map_err(|e| e.to_string())?,
+        )?;
         new_state
     };
 
@@ -451,6 +518,21 @@ fn save_state_in(workspace: &Path, id: &str, mut state: ReviewState) -> Result<(
     )
 }
 
+fn format_reviewed_at(timestamp: jiff::Timestamp) -> String {
+    let nanoseconds = timestamp.subsec_nanosecond();
+    let precision = if nanoseconds == 0 {
+        0
+    } else if nanoseconds % 1_000_000 == 0 {
+        3
+    } else if nanoseconds % 1_000 == 0 {
+        6
+    } else {
+        9
+    };
+    let utc = timestamp.display_with_offset(jiff::tz::Offset::UTC);
+    format!("{utc:.precision$}")
+}
+
 async fn core_submit_review(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
     if !validate_id(id) {
         return Err("Invalid article ID".to_string());
@@ -464,13 +546,13 @@ fn submit_in(workspace: &Path, id: &str) -> Result<(), String> {
     if state.submitted {
         return Ok(());
     }
-    let content = read_workspace(workspace, "drafts", &format!("{id}.md"))?
-        .ok_or("Article not found")?;
+    let content =
+        read_workspace(workspace, "drafts", &format!("{id}.md"))?.ok_or("Article not found")?;
     let (meta, draft) = parse_draft(&content);
     prepare_review(&mut state, &draft)?;
     let review = serde_json::json!({
         "source": format!("{id}.md"),
-        "reviewedAt": chrono::Utc::now().to_rfc3339(),
+        "reviewedAt": format_reviewed_at(jiff::Timestamp::now()),
         "round": meta_u32(&meta, "round", 1),
         "paragraphs": state.paragraphs,
         "order": state.order,
@@ -588,25 +670,43 @@ async fn lan_submit_review(
 }
 
 fn lan_bind_address(all_interfaces: bool) -> &'static str {
-    if all_interfaces { "0.0.0.0" } else { "127.0.0.1" }
+    if all_interfaces {
+        "0.0.0.0"
+    } else {
+        "127.0.0.1"
+    }
 }
 
-fn lan_url(all_interfaces: bool, port: u16, local_ip: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
-    let address = if all_interfaces { local_ip()? } else { lan_bind_address(false).to_string() };
+fn lan_url(
+    all_interfaces: bool,
+    port: u16,
+    local_ip: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    let address = if all_interfaces {
+        local_ip()?
+    } else {
+        lan_bind_address(false).to_string()
+    };
     Ok(format!("http://{address}:{port}"))
 }
 
 async fn bind_lan_listener(
-    all_interfaces: bool, port: u16, local_ip: impl FnOnce() -> Result<String, String>,
+    all_interfaces: bool,
+    port: u16,
+    local_ip: impl FnOnce() -> Result<String, String>,
 ) -> Result<(tokio::net::TcpListener, String), String> {
     let url = lan_url(all_interfaces, port, local_ip)?;
-    let listener = tokio::net::TcpListener::bind(format!("{}:{port}", lan_bind_address(all_interfaces)))
-        .await.map_err(|e| format!("Port {port} unavailable: {e}"))?;
+    let listener =
+        tokio::net::TcpListener::bind(format!("{}:{port}", lan_bind_address(all_interfaces)))
+            .await
+            .map_err(|e| format!("Port {port} unavailable: {e}"))?;
     Ok((listener, url))
 }
 
 fn lan_token_matches(provided: Option<&str>, token: &str) -> bool {
-    let supplied = provided.and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    let supplied = provided
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
     let actual = Sha256::digest(supplied.as_bytes());
     let expected = Sha256::digest(token.as_bytes());
     let mut difference = 0u8;
@@ -723,6 +823,78 @@ mod tests {
     use super::*;
 
     #[test]
+    fn review_timestamp_preserves_rfc3339_wire_format() {
+        for (input, expected) in [
+            ("2026-01-02T03:04:05Z", "2026-01-02T03:04:05+00:00"),
+            ("2026-01-02T03:04:05.12Z", "2026-01-02T03:04:05.120+00:00"),
+            (
+                "2026-01-02T03:04:05.000001Z",
+                "2026-01-02T03:04:05.000001+00:00",
+            ),
+            (
+                "2026-01-02T03:04:05.12345Z",
+                "2026-01-02T03:04:05.123450+00:00",
+            ),
+            (
+                "2026-01-02T03:04:05.12345678Z",
+                "2026-01-02T03:04:05.123456780+00:00",
+            ),
+            (
+                "1969-12-31T23:59:59.9999Z",
+                "1969-12-31T23:59:59.999900+00:00",
+            ),
+        ] {
+            assert_eq!(format_reviewed_at(input.parse().unwrap()), expected);
+        }
+    }
+
+    #[test]
+    fn yaml_frontmatter_preserves_values_and_round_fallback() {
+        let (meta, paragraphs) = parse_draft(concat!(
+            "---\n",
+            "title: First title\n",
+            "title: Final title\n",
+            "round: '3'\n",
+            "date: 2026-01-02\n",
+            "visible: true\n",
+            "details: &details {count: 3, note: null}\n",
+            "copy: {<<: *details}\n",
+            "summary: |\n",
+            "  First line\n",
+            "  Second line\n",
+            "---\n",
+            "Opening\n\nClosing\n",
+        ));
+
+        assert_eq!(
+            serde_json::to_value(&meta).unwrap(),
+            serde_json::json!({
+                "title": "Final title",
+                "round": "3",
+                "date": "2026-01-02",
+                "visible": true,
+                "details": {"count": 3, "note": null},
+                "copy": {"<<": {"count": 3, "note": null}},
+                "summary": "First line\nSecond line",
+            })
+        );
+        assert_eq!(meta_u32(&meta, "round", 1), 1);
+        assert_eq!(paragraphs.len(), 2);
+        assert_eq!(paragraphs[0].text, "Opening");
+        assert_eq!(paragraphs[1].text, "Closing");
+    }
+
+    #[test]
+    fn invalid_yaml_frontmatter_preserves_the_body() {
+        for yaml in ["title: [unfinished", "- sequence", "title: !example value"] {
+            let (meta, paragraphs) = parse_draft(&format!("---\n{yaml}\n---\nDraft body\n"));
+            assert!(meta.is_empty(), "{yaml}");
+            assert_eq!(paragraphs.len(), 1);
+            assert_eq!(paragraphs[0].text, "Draft body");
+        }
+    }
+
+    #[test]
     fn lan_defaults_to_loopback_and_checks_token_digests() {
         assert_eq!(lan_bind_address(false), "127.0.0.1");
         assert_eq!(lan_bind_address(true), "0.0.0.0");
@@ -736,7 +908,13 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
-        assert_eq!(bind_lan_listener(true, port, || Err("no local address".into())).await.err().unwrap(), "no local address");
+        assert_eq!(
+            bind_lan_listener(true, port, || Err("no local address".into()))
+                .await
+                .err()
+                .unwrap(),
+            "no local address"
+        );
         assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
     }
 
@@ -757,7 +935,11 @@ mod tests {
         std::fs::remove_file(root_link).unwrap();
         std::fs::create_dir(root.join("state")).unwrap();
         std::fs::write(outside.join("secret.json"), "secret").unwrap();
-        symlink(outside.join("secret.json"), root.join("state").join("bad.json")).unwrap();
+        symlink(
+            outside.join("secret.json"),
+            root.join("state").join("bad.json"),
+        )
+        .unwrap();
         assert!(read_workspace(&root, "state", "bad.json").is_err());
         assert!(write_workspace(&root, "state", "bad.json", "{}").is_err());
         std::fs::remove_dir_all(root.join("state")).unwrap();
@@ -769,11 +951,15 @@ mod tests {
 
     #[test]
     fn workspace_file_paths_stay_contained() {
-        let root = std::env::temp_dir().join(format!("cvp-rust-{}-containment", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("cvp-rust-{}-containment", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir(&root).unwrap();
         assert!(write_workspace(&root, "state", "ok.json", "{}").is_ok());
-        assert_eq!(read_workspace(&root, "state", "ok.json").unwrap(), Some("{}".into()));
+        assert_eq!(
+            read_workspace(&root, "state", "ok.json").unwrap(),
+            Some("{}".into())
+        );
         assert!(checked_file(&root, "state", "../escape.json", false).is_err());
         assert!(checked_file(&root, "state", "/escape.json", false).is_err());
         std::fs::remove_dir_all(&root).unwrap();

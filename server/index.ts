@@ -4,11 +4,21 @@ import path from "path";
 import fs from "fs/promises";
 import { existsSync, mkdirSync, readFileSync } from "fs";
 import { fileURLToPath } from "url";
+import { stdout } from "node:process";
 import { watch } from "chokidar";
 import matter from "gray-matter";
 import { createReviewStore, ReviewError } from "./review.ts";
 import type { ReviewState } from "../src/lib/api.ts";
-import { requireApiToken, tokenMatches, isLoopback, secureDirectory, readContained, readOptional, requireRelative, secureRoot } from "./security.ts";
+import {
+  requireApiToken,
+  tokenMatches,
+  isLoopback,
+  secureDirectory,
+  readContained,
+  readOptional,
+  requireRelative,
+  secureRoot,
+} from "./security.ts";
 
 const PORT = parseInt(process.env.PORT || "3033", 10);
 // Bind loopback by default. The frontend reaches the
@@ -25,7 +35,8 @@ const reviews = createReviewStore(DATA_DIR);
 
 if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
 await secureRoot(DATA_DIR);
-for (const dir of ["drafts", "reviews", "state"]) await secureDirectory(DATA_DIR, dir, true);
+for (const dir of ["drafts", "reviews", "state"])
+  await secureDirectory(DATA_DIR, dir, true);
 
 // Optional local Insights data. The private config is deliberately absent from
 // the public mirror; without it, review of local drafts still works normally.
@@ -34,14 +45,18 @@ const insightsConfig: { minerRunsDir?: string; voiceSpecPath?: string } =
   existsSync(insightsConfigPath)
     ? JSON.parse(readFileSync(insightsConfigPath, "utf-8"))
     : {};
-const MINER_RUNS_DIR = process.env.CVP_MINER_DIR || insightsConfig.minerRunsDir || "";
-const VOICE_SPEC_PATH = process.env.CVP_VOICE_SPEC || insightsConfig.voiceSpecPath || "";
+const MINER_RUNS_DIR =
+  process.env.CVP_MINER_DIR || insightsConfig.minerRunsDir || "";
+const VOICE_SPEC_PATH =
+  process.env.CVP_VOICE_SPEC || insightsConfig.voiceSpecPath || "";
 const INSIGHTS_ROOT = process.env.CVP_INSIGHTS_ROOT || "";
 const insightsConfigured = Boolean(MINER_RUNS_DIR || VOICE_SPEC_PATH);
 requireApiToken(HOST, insightsConfigured, CVP_TOKEN);
 if (insightsConfigured) {
-  if (!INSIGHTS_ROOT) throw new Error("CVP_INSIGHTS_ROOT is required for Insights");
-  if (!path.isAbsolute(INSIGHTS_ROOT)) throw new Error("CVP_INSIGHTS_ROOT must be absolute");
+  if (!INSIGHTS_ROOT)
+    throw new Error("CVP_INSIGHTS_ROOT is required for Insights");
+  if (!path.isAbsolute(INSIGHTS_ROOT))
+    throw new Error("CVP_INSIGHTS_ROOT must be absolute");
   await secureRoot(INSIGHTS_ROOT);
   if (MINER_RUNS_DIR) requireRelative(MINER_RUNS_DIR);
   if (VOICE_SPEC_PATH) requireRelative(VOICE_SPEC_PATH, ".md");
@@ -55,11 +70,11 @@ interface Paragraph {
 interface ArticleMeta {
   id: string;
   filename: string;
-  title: string;
-  client: string;
-  type: string;
-  date: string;
-  round: number;
+  title: unknown;
+  client: unknown;
+  type: unknown;
+  date: unknown;
+  round: unknown;
 }
 
 function filenameToId(filename: string): string {
@@ -71,7 +86,7 @@ function validateId(id: string): boolean {
 }
 
 function parseDraft(content: string): {
-  meta: Record<string, any>;
+  meta: Record<string, unknown>;
   paragraphs: Paragraph[];
 } {
   const { data, content: body } = matter(content.replace(/\r\n/g, "\n"));
@@ -96,11 +111,15 @@ function isValidReviewState(body: unknown): body is ReviewState {
 async function getArticles(): Promise<ArticleMeta[]> {
   await secureDirectory(DATA_DIR, "drafts");
   const files = await fs.readdir(DRAFTS_DIR);
-  const mdFiles = files.filter((f) => f.endsWith(".md") && validateId(filenameToId(f)));
+  const mdFiles = files.filter(
+    (f) => f.endsWith(".md") && validateId(filenameToId(f)),
+  );
   const articles: ArticleMeta[] = [];
 
   for (const filename of mdFiles) {
-    const content = await readContained(DATA_DIR, `drafts/${filename}`, [".md"]);
+    const content = await readContained(DATA_DIR, `drafts/${filename}`, [
+      ".md",
+    ]);
     const { meta } = parseDraft(content);
     articles.push({
       id: filenameToId(filename),
@@ -145,7 +164,11 @@ app.get("/api/articles", async (_req, res) => {
     const enriched = await Promise.all(
       articles.map(async (article) => {
         const state = await reviews.get(article.id);
-        const content = await readContained(DATA_DIR, `drafts/${article.filename}`, [".md"]);
+        const content = await readContained(
+          DATA_DIR,
+          `drafts/${article.filename}`,
+          [".md"],
+        );
         const { paragraphs } = parseDraft(content);
         const total = paragraphs.length;
         const reviewed = state
@@ -260,10 +283,12 @@ interface RankedPattern {
 
 async function findLatestRunReport(): Promise<string | null> {
   if (!MINER_RUNS_DIR) return null;
-  const dir = await secureDirectory(INSIGHTS_ROOT, MINER_RUNS_DIR).catch((err: NodeJS.ErrnoException) => {
-    if (err.code === "ENOENT") return null;
-    throw err;
-  });
+  const dir = await secureDirectory(INSIGHTS_ROOT, MINER_RUNS_DIR).catch(
+    (err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT") return null;
+      throw err;
+    },
+  );
   if (!dir) return null;
   const runs = (await fs.readdir(dir))
     .filter((f) => /^run-.*\.json$/.test(f))
@@ -280,11 +305,16 @@ app.get("/api/patterns", async (_req, res) => {
       res.status(404).json({ error: "No miner run report found" });
       return;
     }
-    const report = JSON.parse(await readContained(INSIGHTS_ROOT, reportPath, [".json"]));
+    const report = JSON.parse(
+      await readContained(INSIGHTS_ROOT, reportPath, [".json"]),
+    );
     const counts: Record<string, number> = report.pattern_counts || {};
-    const details: Record<string, any> = report.pattern_details || {};
+    const details: Record<
+      string,
+      Partial<Pick<RankedPattern, "name" | "count" | "examples">>
+    > = report.pattern_details || {};
     // Per-pattern notes-vs-rewrites split is top-level, keyed by pattern id.
-    const patternNoteRewrite: Record<string, any> =
+    const patternNoteRewrite: Record<string, RankedPattern["note_rewrite"]> =
       report.pattern_note_rewrite || {};
 
     const ids = new Set([...Object.keys(counts), ...Object.keys(details)]);
@@ -332,7 +362,10 @@ app.get("/api/voice-spec", async (_req, res) => {
       return;
     }
     const md = await readOptional(INSIGHTS_ROOT, VOICE_SPEC_PATH, [".md"]);
-    if (md === null) { res.status(404).json({ error: "Voice spec not found" }); return; }
+    if (md === null) {
+      res.status(404).json({ error: "Voice spec not found" });
+      return;
+    }
     res.type("text/markdown").send(md);
   } catch (err) {
     console.error("GET /api/voice-spec", err);
@@ -351,11 +384,11 @@ if (existsSync(distPath)) {
 
 if (process.env.CVP_DISABLE_WATCH !== "1") {
   watch(DRAFTS_DIR, { ignoreInitial: true }).on("all", (event, filepath) => {
-    console.log(`[drafts] ${event}: ${path.basename(filepath)}`);
+    stdout.write(`[drafts] ${event}: ${path.basename(filepath)}\n`);
   });
 }
 
 app.listen(PORT, HOST, () => {
-  console.log(`ContentViewPro server running on http://${HOST}:${PORT}`);
-  console.log(`Watching: ${DRAFTS_DIR}`);
+  stdout.write(`ContentViewPro server running on http://${HOST}:${PORT}\n`);
+  stdout.write(`Watching: ${DRAFTS_DIR}\n`);
 });

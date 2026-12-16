@@ -329,7 +329,8 @@ export default function Insights() {
                 className="text-sm mb-4"
                 style={{ color: "var(--color-text-muted)" }}
               >
-                How often the reviewer left a note or instruction vs rewrote the text.
+                How often the reviewer left a note or instruction vs rewrote the
+                text.
               </p>
               <IntentBars data={data.note_vs_rewrite!} size="lg" />
             </section>

@@ -107,7 +107,9 @@ function WorkspaceGate({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
-    invoke<string | null>("get_workspace_path").then(setWorkspace).finally(() => setLoading(false));
+    invoke<string | null>("get_workspace_path")
+      .then(setWorkspace)
+      .finally(() => setLoading(false));
   }, []);
 
   if (loading) return null;

@@ -48,7 +48,13 @@ export default function Dashboard() {
         await invoke("stop_lan_server");
         setLanUrl(null);
       } else {
-        if (allInterfaces && !window.confirm("This exposes reviews over plaintext HTTP to devices on your network. Continue only on a trusted network.")) return;
+        if (
+          allInterfaces &&
+          !window.confirm(
+            "This exposes reviews over plaintext HTTP to devices on your network. Continue only on a trusted network.",
+          )
+        )
+          return;
         const url = await invoke<string>("start_lan_server", {
           port: LAN_PORT,
           allInterfaces,
@@ -96,10 +102,19 @@ export default function Dashboard() {
                   {lanUrl}
                 </span>
               )}
-              {!lanUrl && <label className="text-xs" style={{ color: "var(--color-text-muted)" }}>
-                <input type="checkbox" checked={allInterfaces} onChange={(e) => setAllInterfaces(e.target.checked)} />
-                {" "}Allow other devices (trusted network only)
-              </label>}
+              {!lanUrl && (
+                <label
+                  className="text-xs"
+                  style={{ color: "var(--color-text-muted)" }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={allInterfaces}
+                    onChange={(e) => setAllInterfaces(e.target.checked)}
+                  />{" "}
+                  Allow other devices (trusted network only)
+                </label>
+              )}
               <button
                 onClick={toggleLan}
                 disabled={lanBusy}
@@ -123,11 +138,17 @@ export default function Dashboard() {
       <p className="mb-8" style={{ color: "var(--color-text-muted)" }}>
         Paragraph-by-paragraph content review
       </p>
-      {IS_TAURI && (allInterfaces || (lanUrl && !lanUrl.includes("127.0.0.1"))) && (
-        <p className="mb-4 text-sm" role="alert" style={{ color: "var(--color-revised)" }}>
-          LAN mode exposes reviews to other devices. It uses plaintext HTTP; use it only on a trusted network.
-        </p>
-      )}
+      {IS_TAURI &&
+        (allInterfaces || (lanUrl && !lanUrl.includes("127.0.0.1"))) && (
+          <p
+            className="mb-4 text-sm"
+            role="alert"
+            style={{ color: "var(--color-revised)" }}
+          >
+            LAN mode exposes reviews to other devices. It uses plaintext HTTP;
+            use it only on a trusted network.
+          </p>
+        )}
 
       {loading ? (
         <p style={{ color: "var(--color-text-muted)" }}>Loading...</p>
