@@ -1,0 +1,6 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Fleet policy (same preset as org-inherited-config) plus ignoring vendored manifests such as src-tauri/vendor/serde_with-3.21.0/Cargo.toml.",
+  "extends": ["local>tobyrosen/renovate-config:fleet"],
+  "ignorePaths": ["**/node_modules/**", "**/vendor/**"]
+}
